@@ -4,7 +4,7 @@ from statistics import NormalDist
 import pytest
 
 from second_attempt.contracts import Basis, Lift, LiftProgress, Measure, MeetRequest, TrendVerdict
-from second_attempt.intelligence.meet import ATTEMPT_SIGMA, dots, meet_day_strength, plan
+from second_attempt.intelligence.meet import ATTEMPT_SIGMA, dots, meet_day_strength, plan, second_attempt_options
 
 
 def progress(lift, kg, sigma=4.0):
@@ -110,6 +110,19 @@ def test_missing_lifts_are_reported_not_invented():
 
 def test_same_seed_same_plan():
     assert plan(MeetRequest(), FULL) == plan(MeetRequest(), FULL)
+
+
+def test_second_attempt_options():
+    deadlift = FULL[Lift.deadlift]
+    made = second_attempt_options(deadlift, 215)
+    assert {a.lift for a in made.values()} == {Lift.deadlift} and {a.number for a in made.values()} == {2}
+    assert 215 < made["safe"].weight_kg <= made["balanced"].weight_kg <= made["aggressive"].weight_kg
+    # The good opener is evidence of strength, so the same weight looks better than it did before the meet.
+    before = plan(MeetRequest(lifts=[Lift.deadlift], overrides_kg={Lift.deadlift: [215, made["safe"].weight_kg]}), FULL)
+    assert made["safe"].p_make > before.attempts[1].p_make
+    missed = second_attempt_options(deadlift, 215, opener_made=False)
+    assert {a.weight_kg for a in missed.values()} == {215}
+    assert second_attempt_options(progress(Lift.squat, None), 100) == {}
 
 
 def test_dots_against_published_value():

@@ -40,6 +40,15 @@ cd api && ../.venv/bin/uvicorn second_attempt.main:app
 Open <http://localhost:8000> and choose **Try with a synthetic lifter**. Everything there is generated and marked as synthetic;
 it runs through the same code as real data. To connect Hevy, follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
+Tapping the plate always works. To add the optional **Find plate** button, build the detector's browser copy (the Docker
+image does this for you):
+
+```bash
+.venv/bin/pip install onnx onnxruntime && .venv/bin/python scripts/fetch_models.py && .venv/bin/python scripts/quantise_plate.py
+```
+
+Then build the web app again.
+
 ## Test it
 
 ```bash
@@ -70,4 +79,5 @@ node web/e2e/smoke.cjs http://localhost:8000
 | MediaPipe Pose Landmarker (Google) | Apache-2.0 | body landmarks, in the browser |
 | [RF-DETR near-plate detector](https://huggingface.co/ds-hub-sochi/barbell-near-plate-rfdetr) | Apache-2.0 | finding the plate |
 
-They are used as published. No model is trained or tuned here, on Hevy data or any other user data.
+No model is trained or tuned here, on Hevy data or any other user data. The pose model is used as published. The browser copy of
+the plate detector has its weights rounded to 8 bits, which needs no data; `scripts/quantise_plate.py` makes it.

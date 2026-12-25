@@ -85,20 +85,23 @@ class _Belief:
         return float(self.make(weight) @ self.weights)
 
 
-def _outcome(p: list[np.ndarray], w: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
-    """Expected best lift and chance of no good lift when a miss is always repeated at the same weight."""
+def _outcome(p: list[np.ndarray], w: list[np.ndarray], secured: float) -> tuple[np.ndarray, np.ndarray]:
+    """Expected best lift, and chance of missing every attempt, when a miss is repeated at the same weight."""
     def value(step: int, left: int, best: np.ndarray | float) -> np.ndarray:
         if left == 0 or step == len(p):
             return best + 0 * p[0]
         here = w[step][..., None]
         return p[step] * value(step + 1, left - 1, here) + (1 - p[step]) * value(step, left - 1, best)
 
-    return value(0, len(p), 0.0), (1 - p[0]) ** len(p)
+    return value(0, len(p), secured), (1 - p[0]) ** len(p)
 
 
 def _choose(belief: _Belief, fixed: list[float], count: int, floors: tuple[float, ...], minimum: float,
-            increment: float, others_kg: float) -> list[float]:
-    """Best plan of ``count`` attempts. ``fixed`` attempts come first; ``others_kg`` is what a bomb-out would forfeit."""
+            increment: float, others_kg: float, secured: float = 0.0) -> list[float]:
+    """Best plan of ``count`` attempts, starting with any ``fixed`` ones.
+
+    ``others_kg`` is what a bomb-out would forfeit; ``secured`` is a good lift already on the board.
+    """
     if len(fixed) >= count:
         return fixed[:count]
     spread = math.sqrt(float(belief.weights @ (belief.grid - belief.weights @ belief.grid) ** 2) + belief.attempt_sd**2)
@@ -121,7 +124,8 @@ def _choose(belief: _Belief, fixed: list[float], count: int, floors: tuple[float
         last = fixed[-1] if fixed else low
         return fixed + [last] * (count - len(fixed))
     index, weights = index[allowed], weights[allowed]
-    best, nothing = _outcome([p_axes[i][index[:, i]] for i in range(count)], [weights[:, i] for i in range(count)])
+    best, nothing = _outcome([p_axes[i][index[:, i]] for i in range(count)], [weights[:, i] for i in range(count)],
+                             secured)
     utility = best @ belief.weights - others_kg * (nothing @ belief.weights)
     return [float(x) for x in weights[int(np.argmax(utility))]]
 
@@ -150,17 +154,20 @@ def _checked_overrides(req: MeetRequest, lift: Lift) -> list[float]:
     return list(typed)
 
 
-def second_attempt_options(strength: Strength, opener_kg: float, *, opener_made: bool = True,
+def second_attempt_options(progress: LiftProgress, opener_kg: float, *, opener_made: bool = True,
                            increment_kg: float = 2.5) -> dict[str, Attempt]:
     """What to put on the bar second, for each strategy. After a missed opener the answer is to repeat it."""
+    strength = meet_day_strength(progress)
+    if strength is None:
+        return {}
     options = {}
     for name, floors in FLOORS.items():
         if opener_made:
             belief = _made_belief(strength, opener_kg)
-            weight = _choose(belief, [], 2, floors, opener_kg + increment_kg, increment_kg, 0.0)[0]
+            weight = _choose(belief, [], 2, floors, opener_kg + increment_kg, increment_kg, 0.0, opener_kg)[0]
         else:
             belief, weight = _Belief.of(strength, opener_kg, 1), opener_kg
-        options[name] = Attempt(lift=Lift.squat, number=2, weight_kg=weight, p_make=belief.p_make(weight))
+        options[name] = Attempt(lift=progress.lift, number=2, weight_kg=weight, p_make=belief.p_make(weight))
     return options
 
 
@@ -247,7 +254,8 @@ def _assumptions(req: MeetRequest, missing: list[Lift], complete: bool) -> list[
         "Estimated maxes come from rep formulas. If you have a recent true single, trust that more.",
         "After a miss, the same weight is repeated. Three misses on a lift end the meet with a total of zero.",
         f"This {req.strategy} plan keeps the opener at {opener:.0%} or better, the second at {second:.0%} "
-        f"and the third at {third:.0%}, then picks the highest expected total. Attempts you type yourself are used as they are.",
+        f"and the third at {third:.0%}, then picks the highest expected total. Attempts you type yourself are used as "
+        "they are.",
         "The chance shown for each attempt does not depend on how earlier attempts went. Fatigue between lifts is "
         "not modelled.",
     ]
