@@ -1,0 +1,28 @@
+# Ghost Mode. Usage: make -f Makefile.ghost <target>
+VENV ?= $(HOME)/venv
+PY   ?= $(VENV)/bin/python
+PORT ?= 8000
+
+.PHONY: install models api web test eval
+
+install:            ## python venv + packages, web packages
+	command -v ffmpeg ffprobe >/dev/null || { echo "Install ffmpeg first"; exit 1; }
+	test -x $(PY) || uv venv --python 3.13 $(VENV) || python3 -m venv $(VENV)
+	uv pip install -p $(PY) -r api/ghost-requirements.txt || $(PY) -m pip install -r api/ghost-requirements.txt
+	cd web && npm install
+
+models:             ## download the plate detector and pose model
+	cd api && $(PY) -m second_attempt.ghost.vision.download_models
+
+api:                ## http://127.0.0.1:8000/api/ghost/health
+	cd api && $(PY) -m uvicorn second_attempt.ghost.routes:create_app --factory --port $(PORT) \
+		--reload --reload-dir second_attempt
+
+web:
+	cd web && npm run dev
+
+test:
+	cd api && $(PY) -m pytest tests/ghost -q
+
+eval:
+	cd api && PYTHONPATH=. $(PY) ../eval/ghost/run_eval.py

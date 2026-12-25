@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Annotate a lift</title>
+<style>
+  :root { color-scheme: light dark; font: 15px/1.45 system-ui, sans-serif; }
+  body { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) 21rem; height: 100vh; }
+  #stage { position: relative; background: #15130f; overflow: hidden; }
+  canvas { width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
+  aside { padding: 1rem; overflow: auto; border-left: 1px solid #8885; }
+  h1 { font-size: 1.1rem; margin: 0 0 .5rem; }
+  label { display: block; margin: .5rem 0; }
+  input:not([type=file]), select { font: inherit; width: 100%; box-sizing: border-box; padding: .3rem; }
+  button { font: inherit; padding: .4rem .7rem; margin: .15rem .15rem .15rem 0; cursor: pointer; }
+  button[aria-pressed=true] { background: #1c6b3a; color: #fff; }
+  kbd { border: 1px solid #8888; border-radius: 3px; padding: 0 .3em; }
+  table { border-collapse: collapse; width: 100%; font-size: .85rem; } td, th { text-align: left; padding: .15rem .3rem; }
+  #msg { min-height: 1.4em; font-weight: 600; }
+  @media (max-width: 760px) { body { grid-template-columns: 1fr; grid-template-rows: 55vh auto; } }
+</style>
+<div id="stage"><canvas id="c" tabindex="0" aria-label="Video frame. Click the plate centre."></canvas></div>
+<aside>
+  <h1>Annotate a lift</h1>
+  <label>Video file <input type="file" id="video" accept="video/*"></label>
+  <label>Existing annotation (optional) <input type="file" id="json" accept=".json"></label>
+  <label>Frame rate of the clip <input id="fps" type="number" value="30" min="1" max="240" step="any"></label>
+  <label>Lift <select id="lift"><option>squat<option>bench<option>deadlift</select></label>
+  <label>Your name or initials <input id="who" autocomplete="name"></label>
+  <p id="msg" role="status">Choose a video to start.</p>
+  <p>Frame <b id="fi">0</b> of <span id="fn">0</span> <button id="hide" aria-pressed="false">Hide old marks</button></p>
+  <p><b>Click</b> the plate centre. <b>Drag</b> from the centre to the rim to set the radius too.
+     <kbd>&larr;</kbd> <kbd>&rarr;</kbd> one frame, with <kbd>Shift</kbd> ten. Scroll to zoom.
+     <kbd>Del</kbd> removes the mark. <kbd>H</kbd> plate is hidden here.</p>
+  <div id="phases">
+    <button data-k="eccentric_start_i"><kbd>1</kbd> Lowering starts</button>
+    <button data-k="concentric_start_i"><kbd>2</kbd> Drive starts</button>
+    <button data-k="concentric_end_i"><kbd>3</kbd> Lockout, or highest point of a miss</button>
+    <button data-k="end_i"><kbd>4</kbd> Rep ends</button>
+  </div>
+  <p><button id="next">New rep</button> <button id="fail" aria-pressed="false">This rep failed</button>
+     <button id="droprep">Remove last rep</button></p>
+  <table id="reps"></table>
+  <p><button id="save">Save JSON</button></p>
+  <p>Nothing leaves this computer. Do not look at tracker output while annotating.</p>
+</aside>
+<script>
+"use strict";
+const $ = id => document.getElementById(id), cv = $("c"), g = cv.getContext("2d"), v = document.createElement("video");
+v.muted = true; v.playsInline = true; v.preload = "auto";
+let i = 0, n = 0, base = {}, marks = new Map(), reps = [blank()], view = null, drag = null, hideOld = false, name = "clip";
+const old = new Set();                       // marks loaded from a file and not touched yet
+function blank() { return { eccentric_start_i: null, concentric_start_i: null, concentric_end_i: null, end_i: null, outcome: "completed" }; }
+const say = t => $("msg").textContent = t, fps = () => Number($("fps").value) || 30;
+const url = f => URL.createObjectURL(f);
+
+$("video").onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  name = f.name.replace(/\.[^.]+$/, ""); v.src = url(f);
+  v.onloadedmetadata = () => { n = Math.max(1, Math.round(v.duration * fps())); $("fn").textContent = n - 1; view = null; go(0); say("Ready."); };
+  v.onerror = () => say("This browser cannot play that file. Convert it to H.264 mp4.");
+};
+$("fps").onchange = () => { if (v.duration) { n = Math.round(v.duration * fps()); $("fn").textContent = n - 1; go(i); } };
+$("json").onchange = async e => {
+  try {
+    base = JSON.parse(await e.target.files[0].text());
+    marks = new Map(base.frames.map(q => [q.i, q])); old.clear(); base.frames.forEach(q => old.add(q.i));
+    reps = base.reps.length ? base.reps.map(({ index, ...r }) => r) : [blank()];
+    if (base.fps) $("fps").value = base.fps;
+    $("lift").value = base.lift; say(`${marks.size} marks loaded. Step through them and correct or confirm with Enter.`); draw(); table();
+  } catch (err) { say("That file is not a valid annotation: " + err.message); }
+};
+function go(k) { i = Math.min(Math.max(k, 0), n - 1); v.currentTime = (i + 0.5) / fps(); $("fi").textContent = i; }
+v.onseeked = () => draw();
+function fit() {
+  const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; cv.width = r.width * d; cv.height = r.height * d;
+  if (!view && v.videoWidth) { const s = Math.min(cv.width / v.videoWidth, cv.height / v.videoHeight); view = { s, x: (cv.width - v.videoWidth * s) / 2, y: (cv.height - v.videoHeight * s) / 2 }; }
+}
+function draw() {
+  if (!v.videoWidth) return; if (!view) fit();
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height);
+  g.setTransform(view.s, 0, 0, view.s, view.x, view.y); g.imageSmoothingEnabled = view.s < 3; g.drawImage(v, 0, 0);
+  const q = marks.get(i); if (!q || q.x === null || (hideOld && old.has(i))) return;
+  // pixel centres are at integer coordinates, the canvas counts from the pixel edge
+  const x = q.x + .5, y = q.y + .5, a = 9 / view.s; g.lineWidth = 1.5 / view.s; g.strokeStyle = old.has(i) ? "#ffd54a" : "#4dff88";
+  g.beginPath(); g.moveTo(x - a, y); g.lineTo(x + a, y); g.moveTo(x, y - a); g.lineTo(x, y + a); g.stroke();
+  if (q.rx) { g.beginPath(); g.ellipse(x, y, q.rx, q.ry, 0, 0, 7); g.stroke(); }
+}
+const pos = e => { const r = cv.getBoundingClientRect(), k = cv.width / r.width; return { x: ((e.clientX - r.left) * k - view.x) / view.s - .5, y: ((e.clientY - r.top) * k - view.y) / view.s - .5 }; };
+const r1 = a => Math.round(a * 10) / 10;
+cv.onpointerdown = e => { if (!view) return; cv.setPointerCapture(e.pointerId); cv.focus(); drag = pos(e); const p = marks.get(i) || lastMark(); old.delete(i); marks.set(i, { i, x: r1(drag.x), y: r1(drag.y), rx: p?.rx ?? null, ry: p?.ry ?? null, visibility: "visible" }); draw(); };
+cv.onpointermove = e => { if (!drag) return; const p = pos(e), d = Math.hypot(p.x - drag.x, p.y - drag.y); if (d * view.s > 12) { const q = marks.get(i); q.rx = q.ry = r1(d); draw(); } };
+cv.onpointerup = () => { drag = null; say(`${marks.size} frames marked.`); };
+const lastMark = () => [...marks.values()].filter(q => q.i < i && q.rx).sort((a, b) => b.i - a.i)[0];
+cv.addEventListener("wheel", e => { if (!view) return; e.preventDefault(); const p = pos(e), k = Math.exp(-e.deltaY / 400), s = Math.min(Math.max(view.s * k, .1), 40); view.x += (p.x + .5) * (view.s - s); view.y += (p.y + .5) * (view.s - s); view.s = s; draw(); }, { passive: false });
+function phase(k) { reps.at(-1)[k] = i; table(); }
+function table() {
+  $("reps").innerHTML = "<tr><th>Rep<th>Lower<th>Drive<th>Top<th>End<th>Result" + reps.map((r, k) => `<tr><td>${k + 1}<td>${r.eccentric_start_i ?? "-"}<td>${r.concentric_start_i ?? "-"}<td>${r.concentric_end_i ?? "-"}<td>${r.end_i ?? "-"}<td>${r.outcome === "failed" ? "failed" : "completed"}`).join("");
+  $("fail").setAttribute("aria-pressed", reps.at(-1).outcome === "failed");
+}
+document.querySelectorAll("#phases button").forEach(b => b.onclick = () => phase(b.dataset.k));
+$("next").onclick = () => { if (reps.at(-1).concentric_start_i === null) return say("Mark where the drive starts first."); reps.push(blank()); table(); };
+$("fail").onclick = () => { const r = reps.at(-1); r.outcome = r.outcome === "failed" ? "completed" : "failed"; table(); };
+$("droprep").onclick = () => { reps.pop(); if (!reps.length) reps.push(blank()); table(); };
+$("hide").onclick = e => { hideOld = !hideOld; e.target.setAttribute("aria-pressed", hideOld); draw(); };
+addEventListener("keydown", e => {
+  if (/INPUT|SELECT/.test(e.target.tagName) && e.target.type !== "file") return;
+  const step = e.shiftKey ? 10 : 1, keys = ["eccentric_start_i", "concentric_start_i", "concentric_end_i", "end_i"];
+  if (e.key === "ArrowRight") go(i + step); else if (e.key === "ArrowLeft") go(i - step);
+  else if ("1234".includes(e.key)) phase(keys[e.key - 1]);
+  else if (e.key === "Delete" || e.key === "Backspace") { marks.delete(i); old.delete(i); draw(); }
+  else if (e.key === "Enter" && old.has(i) && e.target.tagName !== "BUTTON") { old.delete(i); draw(); }
+  else if (e.key.toLowerCase() === "h") { old.delete(i); marks.set(i, { i, x: null, y: null, rx: null, ry: null, visibility: "hidden" }); draw(); say("Marked as hidden."); }
+  else return;
+  e.preventDefault();
+});
+$("save").onclick = () => {
+  const who = $("who").value.trim(); if (!who) return say("Enter your name or initials, so it is clear who checked this.");
+  const done = reps.filter(r => r.concentric_start_i !== null && r.concentric_end_i !== null);
+  if (done.length < reps.filter(r => Object.values(r).some(x => typeof x === "number")).length) return say("A rep has no drive start or no lockout.");
+  const left = [...marks.keys()].filter(k => old.has(k)).length, all = left === 0;
+  const out = { schema: "ghost-annotation/1", clip: name, file: name + ".mp4", source: null, notes: null, ...base, width: v.videoWidth, height: v.videoHeight, fps: fps(), n_frames: n, lift: $("lift").value,
+    annotator: all ? who : `${who} (partly; ${left} marks not checked) on top of: ${base.annotator ?? "unknown"}`, human_verified: all, tracker_output_seen: false, point: "centre of the outline of the near plate, clip pixels, y down",
+    frames: [...marks.values()].sort((a, b) => a.i - b.i), reps: done.map((r, k) => ({ index: k + 1, ...r })) };
+  const a = document.createElement("a"); a.href = url(new Blob([JSON.stringify(out, null, 1)], { type: "application/json" })); a.download = out.clip + ".json"; a.click();
+  say(all ? "Saved." : `Saved, but ${left} loaded marks were never checked, so it is not marked as verified.`);
+};
+addEventListener("resize", () => { view = null; fit(); draw(); }); fit(); table();
+</script>
+</html>

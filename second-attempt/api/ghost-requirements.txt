@@ -1,0 +1,17 @@
+# Ghost Mode on Python 3.13. ffmpeg and ffprobe (>= 6, with libx264 and libzimg) must be on PATH.
+fastapi==0.168.4
+starlette==1.11.2
+uvicorn==0.58.0
+python-multipart==0.0.37
+pydantic==2.14.4
+numpy==2.5.5
+scipy==1.18.1
+opencv-python-headless==5.1.0.95
+onnxruntime==1.32.0
+mediapipe==1.5.0
+av==19.1.0
+# tests and evaluation
+pytest==9.2.0
+httpx==0.29.0
+ruff==0.17.8
+hypothesis==6.179.0

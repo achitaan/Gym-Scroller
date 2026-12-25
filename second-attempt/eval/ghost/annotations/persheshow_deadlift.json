@@ -1,0 +1,55 @@
+{
+ "schema": "ghost-annotation/1",
+ "clip": "persheshow_deadlift",
+ "file": "persheshow_deadlift.mp4",
+ "source": {
+  "url": "https://github.com/Persheshow/pose-powerlifting-analyzer",
+  "commit": "7fbf435bce26a55c9b9a5345225f2bea8b6d7066",
+  "path": "public/assets/DeadliftDemo.mp4",
+  "start_s": 8.0,
+  "duration_s": 8.0,
+  "licence": "none stated (all rights reserved; local evaluation only)"
+ },
+ "width": 640,
+ "height": 360,
+ "fps": 30.0,
+ "n_frames": 240,
+ "lift": "deadlift",
+ "annotator": "AI-assisted visual annotation, frame by frame; not human-verified",
+ "human_verified": false,
+ "tracker_output_seen": false,
+ "point": "centre of the outline of the near plate, clip pixels, y down",
+ "method": "Pass 1: read off a coordinate grid on the whole lifter. Pass 2: outline drawn from pass 1 on an enlarged crop and corrected by eye. Rep boundaries: read from a time slice of the image column through the plate.",
+ "frames": [
+  {"i": 0, "x": 301, "y": 318, "rx": 43.5, "ry": 43.5, "visibility": "partly_out_of_frame"},
+  {"i": 14, "x": 302, "y": 318, "rx": 43.5, "ry": 43.5, "visibility": "partly_out_of_frame"},
+  {"i": 28, "x": 301, "y": 267, "rx": 43.5, "ry": 43.5, "visibility": "visible"},
+  {"i": 42, "x": 302, "y": 231.5, "rx": 43.5, "ry": 43.5, "visibility": "visible"},
+  {"i": 56, "x": 303, "y": 230.5, "rx": 43.5, "ry": 43.5, "visibility": "visible"},
+  {"i": 70, "x": 305, "y": 230.5, "rx": 43.5, "ry": 43.5, "visibility": "visible"},
+  {"i": 84, "x": 310, "y": 233, "rx": 43.5, "ry": 43.5, "visibility": "visible"},
+  {"i": 98, "x": 314.5, "y": 242, "rx": 43.5, "ry": 43.5, "visibility": "visible"},
+  {"i": 112, "x": 316, "y": 272, "rx": 43.5, "ry": 43.5, "visibility": "visible"},
+  {"i": 126, "x": 312, "y": 301, "rx": 43.5, "ry": 43.5, "visibility": "visible"},
+  {"i": 140, "x": 313, "y": 317, "rx": 43.5, "ry": 43.5, "visibility": "partly_out_of_frame"},
+  {"i": 154, "x": 315, "y": 326, "rx": 43.5, "ry": 43.5, "visibility": "partly_out_of_frame"},
+  {"i": 168, "x": 316, "y": 329, "rx": 43.5, "ry": 43.5, "visibility": "partly_out_of_frame"},
+  {"i": 182, "x": 316, "y": 278, "rx": 43.5, "ry": 43.5, "visibility": "visible"},
+  {"i": 196, "x": 307, "y": 239, "rx": 43.5, "ry": 43.5, "visibility": "visible"},
+  {"i": 210, "x": 308, "y": 241, "rx": 43.5, "ry": 43.5, "visibility": "visible"},
+  {"i": 224, "x": 309, "y": 242, "rx": 43.5, "ry": 43.5, "visibility": "visible"},
+  {"i": 238, "x": 314, "y": 242, "rx": 43.5, "ry": 43.5, "visibility": "visible"}
+ ],
+ "reps": [
+  {"index": 1, "eccentric_start_i": 88, "concentric_start_i": 11, "concentric_end_i": 42, "end_i": 157, "outcome": "completed"},
+  {"index": 2, "eccentric_start_i": null, "concentric_start_i": 171, "concentric_end_i": 190, "end_i": 239, "outcome": "completed"}
+ ],
+ "boundary_uncertainty_frames": 2,
+ "repeatability": {
+  "coarse_vs_refined_median_px": 0.0,
+  "refined_vs_repeat_median_px": null,
+  "refined_vs_repeat_p95_px": null,
+  "n_repeat": 0
+ },
+ "notes": "Low resolution (640x360). The lower rim leaves the frame at the bottom position. The second rep ends at lockout, the lowering is not in the clip. First concentric starts from a hold near the floor."
+}
