@@ -19,6 +19,7 @@ make -f Makefile.ghost eval
 ```
 
 "Load demo lifts" renders synthetic clips and sends them through the same pipeline as an upload. They are labelled Demo.
+The first load takes a few minutes on a 4-core CPU: two of the five clips were ready after 92 s.
 
 ### Mounting in the host app
 
@@ -114,7 +115,15 @@ Footage is not in the repository: `fetch_clips.py` downloads it from its sources
 
 ## Known limits
 
-See the end of `eval/ghost/REPORT.md` for measured weaknesses.
+`eval/ghost/REPORT.md` has the measurements. The ones that matter most in use:
+
+- Small differences are missed. In real time a 0.10 m/s slowdown is found in about a third of synthetic pairs, and a
+  2 cm drift never; 0.20 m/s and 4 cm are found in at least 93 %. "No difference" means none this footage can show.
+- The start of a real deadlift was placed up to 0.27 s early, which shifts real-time comparisons. The start mark can
+  be dragged in "Correct tracking".
+- Pauses of about 0.25 s are often not reported as pauses.
+- There is no real bench press in the evaluation set, and only one real failed rep.
+- Playback was tested in Chromium only, not in Safari or on a phone.
 
 - One camera sees one plane. Bar tilt, rotation and movement towards the camera are invisible.
 - Joint angles are 2-D projections from a pose model, about 5 degrees or worse, and depend on the camera angle.

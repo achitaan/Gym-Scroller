@@ -1,20 +1,60 @@
 # Ghost Mode evaluation
 
-Generated 2026-12-25 06:58 UTC on x86_64, 4 cores, Python 3.13.18 (full). Written by `run_eval.py`.
+Generated 2026-12-25 07:07 UTC on x86_64, 4 cores, Python 3.13.18 (quick). Written by `run_eval.py`.
 
 Brackets are 95 % bootstrap intervals (whole clips or trials are resampled, not frames). With few clips they are rough. Synthetic results show what the code does under known conditions. They do not show how it does in a gym: that is the real section, which is small.
 
 ## What is not good enough
 
-- Nothing crossed the reporting limits in the suites that ran.
+- Synthetic video, yaw 30: p95 centre error 5.2 % of the plate diameter.
+- Real, ojas_deadlift_275: p95 centre error 10.16 % of the diameter.
+- Real, ojas_deadlift_handheld: outcome (annotated, found) = [['completed', 'uncertain']].
+- Divergence, real_time, velocity -0.05: misses 92 %.
+- Divergence, real_time, velocity -0.10: misses 69 %.
+- Divergence, real_time, velocity -0.10: 21 % report an onset more than 0.1 s before the change exists.
+- Divergence, real_time, horizontal +0.01: misses 100 %.
+- Divergence, real_time, horizontal +0.02: misses 100 %.
+- Divergence, position, velocity -0.05: misses 77 %.
+- Divergence, position, horizontal +0.01: misses 100 %.
+- Divergence, position, horizontal +0.02: misses 100 %.
 
 ## Real footage
 
-Not run.
+Started 2026-12-25 07:04 UTC, took 93 s, quick run. Load average on 4 cores: 2.6 at the start, 2.7 at the end. Above 4, other jobs were competing and the runtimes are too high.
+
+Reference positions and rep boundaries were made by an AI looking at enlarged frames one by one, without seeing tracker output. **No human has checked them.** On repeated frames the annotation differs from itself by 1.5 to 2.2 px (median, about 1 to 1.5 % of the diameter), so errors below that cannot be told apart. Boundaries are good to about 2 frames (67 ms). There is no real bench press: no public side-view clip with a visible plate was found.
+
+| clip | lift | frames | median error, % diameter | p95 | constant offset x, y % | median without it | on wrong object | coverage | reps found / annotated | start error ms | end error ms | outcome annotated > found |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| amadeu_squat_a | squat | 19 | 2.33 | 4.85 | [0.34, 1.54] | 1.36 | 0 | 1.0 | 2 / 2 | [-22.6, -16.2] | [37.9, 23.9] | completed > completed, completed > completed |
+| amadeu_squat_b | squat | 20 | 2.07 | 5.53 | [-0.48, -0.95] | 1.65 | 0 | 1.0 | 2 / 2 | [-20.6, -0.8] | [44.7, 1.4] | completed > completed, completed > completed |
+| amadeu_squat_fail | squat | 16 | 2.09 | 3.41 | [-0.26, 0.47] | 2.27 | 0 | 1.0 | 1 / 1 | [21.4] | [-13.3] | failed > failed |
+| marticles_squat | squat | 18 | 1.01 | 1.62 | [-0.77, -0.23] | 0.71 | 0 | 1.0 | 3 / 3 | [1.7, 18.6, 30.7] | [47.5, 44.0, 70.1] | completed > completed, completed > completed, completed > completed |
+| neython_squat | squat | 16 | 1.7 | 8.11 | [-0.96, 0.08] | 1.32 | 0 | 1.0 | 2 / 2 | [6.8, 6.3] | [39.7, 19.3] | completed > completed, completed > completed |
+| ojas_deadlift_275 | deadlift | 11 | 7.61 | 10.16 | [3.91, -6.74] | 1.43 | 0 | 1.0 | 1 / 1 | [-266.7] | [5.0] | completed > completed |
+| ojas_deadlift_285 | deadlift | 14 | 1.06 | 2.45 | [-0.61, -0.23] | 0.86 | 0 | 1.0 | 1 / 1 | [-145.9] | [144.4] | completed > completed |
+| ojas_deadlift_handheld | deadlift | 9 | 1.1 | 2.73 | [-0.88, -0.5] | 0.63 | 0 | 1.0 | 1 / 1 | [-76.9] | [43.8] | completed > uncertain |
+| persheshow_deadlift | deadlift | 18 | 1.63 | 2.38 | [-1.17, 0.31] | 1.03 | 0 | 1.0 | 2 / 2 | [-11.0, -82.3] | [233.9, 40.3] | completed > completed, completed > completed |
+
+All clips: median error 1.67 [1.30, 2.30] % of the diameter, p95 7.58 [3.22, 9.05] %, 89 % [67, 99] of frames within 5 %. Exact rep count 100 % [100, 100]. Concentric start MAE 49 [18, 89] ms, end MAE 54 [30, 90] ms. Outcome accuracy 93 % [80, 100] (n = 15).
 
 ## Synthetic video: tracking
 
-Not run.
+Started 2026-12-25 07:05 UTC, took 88 s, quick run. Load average on 4 cores: 2.7 at the start, 2.3 at the end. Above 4, other jobs were competing and the runtimes are too high.
+
+Rendered clips with exact truth, one rep each. Clean graphics are easier than a gym.
+
+| condition | clips | median px | median % diameter | p95 % | median % without constant offset | coverage | wrong object | recovery s | seen while hidden | velocity RMSE m/s | bias m/s | start error ms | ms/frame |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| base | 3 | 0.32 [0.18, 0.75] | 0.29 [0.16, 0.71] | 0.83 [0.29, 1.06] | 0.16 [0.11, 0.31] | 100 % [100, 100] | 0 | - | n/a | 0.0094 (m) | 0.0001 | [-1.3, -1.5, 9.8] | 45 [44, 47] |
+| yaw 30 | 1 | 5.92 | 5.13 | 5.23 | 0.24 | 100 % | 0 | - | n/a | 0.0141 (m) | -0.0 | [-6.8] | 50 |
+| yaw 45 | 1 | 2.40 | 2.07 | 2.16 | 0.16 | 100 % | 0 | - | n/a | 0.0145 (plate) | 0.0001 | [-15.4] | 54 |
+| occlusion 0.5 s | 1 | 0.21 | 0.19 | 0.32 | 0.11 | 96 % | 0 | [0.033] | 12 % | 0.01 (m) | 0.0001 | [-15.7] | 63 |
+| shake 20 px + pan 60 px | 1 | 0.19 | 0.17 | 0.29 | 0.09 | 100 % | 0 | - | n/a | 0.0077 (m) | -0.0001 | [21.2] | 54 |
+| dark + noise | 1 | 0.48 | 0.42 | 1.00 | 0.30 | 100 % | 0 | - | n/a | 0.0212 (m) | -0.0015 | [-113.2] | 71 |
+| black plate | 1 | 0.26 | 0.23 | 0.39 | 0.12 | 100 % | 0 | - | n/a | 0.0132 (m) | -0.0002 | [0.2] | 56 |
+
+Bar model used: rfdetr-near-plate.
 
 ## Synthetic trajectories: velocity
 
@@ -55,7 +95,39 @@ Two reps with the same velocity profile, stretched by 0.7 to 1.4 in time, so the
 
 ## Synthetic trajectories: where two reps start to differ
 
-Not run.
+Started 2026-12-25 06:59 UTC, took 211 s, full run. Load average on 4 cores: 3.7 at the start, 6.2 at the end. Above 4, other jobs were competing and the runtimes are too high.
+
+The change starts at zero size and needs 0.12 to 0.24 s to grow, so some delay is certain. An onset reported more than 0.1 s before the change exists counts as an early alarm, not as a detection.
+
+### real_time
+
+Alarm on two recordings of the same rep: 0 % [0, 0]. Alarm on a rep that differs by at most 3 % in duration and 4 mm in drift: 0 % [0, 0].
+
+| injected change (m/s or m) | detected | early alarm | delay ms (median) | p95 ms | right channel |
+|---|---|---|---|---|---|
+| velocity -0.05 | 8 % [3, 15] | 1 % | 346 [31, 1459] | 1478 [455, 1497] | 100 % [100, 100] |
+| velocity -0.10 | 31 % [21, 41] | 21 % | -40 [-67, 24] | 699 [78, 977] | 100 % [100, 100] |
+| velocity -0.20 | 93 % [88, 99] | 5 % | 8 [-5, 22] | 83 [72, 87] | 100 % [100, 100] |
+| velocity -0.30 | 95 % [89, 99] | 5 % | 28 [20, 37] | 82 [71, 84] | 100 % [100, 100] |
+| horizontal +0.01 | 0 % [0, 0] | 0 % | n/a | n/a | n/a |
+| horizontal +0.02 | 0 % [0, 0] | 0 % | n/a | n/a | n/a |
+| horizontal +0.04 | 100 % [100, 100] | 0 % | 47 [41, 49] | 71 [61, 76] | 100 % [100, 100] |
+| horizontal +0.08 | 100 % [100, 100] | 0 % | 68 [64, 71] | 91 [80, 97] | 100 % [100, 100] |
+
+### position
+
+Alarm on two recordings of the same rep: 0 % [0, 0]. Alarm on a rep that differs by at most 3 % in duration and 4 mm in drift: 0 % [0, 0].
+
+| injected change (m/s or m) | detected | early alarm | delay ms (median) | p95 ms | right channel |
+|---|---|---|---|---|---|
+| velocity -0.05 | 23 % [13, 32] | 1 % | 25 [14, 51] | 110 [53, 228] | 100 % [100, 100] |
+| velocity -0.10 | 64 % [52, 73] | 7 % | 18 [2, 44] | 94 [76, 224] | 100 % [100, 100] |
+| velocity -0.20 | 96 % [91, 99] | 4 % | 7 [-5, 20] | 76 [58, 100] | 100 % [100, 100] |
+| velocity -0.30 | 95 % [89, 99] | 5 % | 7 [1, 15] | 56 [46, 61] | 100 % [100, 100] |
+| horizontal +0.01 | 0 % [0, 0] | 0 % | n/a | n/a | n/a |
+| horizontal +0.02 | 0 % [0, 0] | 0 % | n/a | n/a | n/a |
+| horizontal +0.04 | 99 % [96, 100] | 1 % | 31 [29, 35] | 60 [52, 66] | 100 % [100, 100] |
+| horizontal +0.08 | 100 % [100, 100] | 0 % | 60 [57, 63] | 85 [77, 88] | 100 % [100, 100] |
 
 ## Known limits
 
