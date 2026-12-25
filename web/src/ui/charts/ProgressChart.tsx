@@ -32,10 +32,12 @@ export function ProgressChart({ progress, misses }: { progress: LiftProgress; mi
   const probe = useProbe(shown.map((p) => x(time(p.day))));
   const sel = probe.at == null ? null : shown[probe.at]!;
   const first = shown[0], latest = shown.at(-1);
+  const turns = (progress.change_points ?? []).map((day, i) => `around ${shortDate(day)}, ${progress.change_words?.[i] ?? "direction not worked out"}`);
   const summary = [
     `Estimated one-rep max in ${weightUnit}.`,
     first && latest && first !== latest ? `From ${weight(first.e1rm.value)} on ${shortDate(first.day)} to ${weight(latest.e1rm.value)} on ${shortDate(latest.day)}.` : "",
     `${progress.verdict_reason.replace(/\.$/, "")}.`,
+    turns.length ? `The trend turned ${turns.join("; ")}.` : "",
     misses.length ? `${misses.length} failed ${misses.length === 1 ? "set" : "sets"}, the last at ${weight(misses[0]!.weightKg)}.` : "",
     "Arrow keys step through the sessions. The table below lists them.",
   ].filter(Boolean).join(" ");
@@ -48,7 +50,7 @@ export function ProgressChart({ progress, misses }: { progress: LiftProgress; mi
         <span><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="3.5" fill="none" stroke="var(--ink-3)" strokeWidth="1.500" /></svg>Best set of a session</span>
         <span><svg width="22" height="14" aria-hidden="true"><rect y="2" width="22" height="10" fill="var(--band)" /><path d="M0 7h22" stroke="var(--ink)" strokeWidth="2" /></svg>Smoothed level, 80% band</span>
         {misses.length > 0 && <span><MissMark cx={7} cy={7} standalone />Failed set, at the weight on the bar</span>}
-        {(progress.change_points?.length ?? 0) > 0 && <span><svg width="10" height="14" aria-hidden="true"><path d="M5 0v14" stroke="var(--ink-3)" strokeDasharray="3 3" /></svg>Level shifted</span>}
+        {turns.length > 0 && <span><svg width="10" height="14" aria-hidden="true"><path d="M5 0v14" stroke="var(--ink-3)" strokeDasharray="3 3" /></svg>Trend turned {turns.join("; ")}</span>}
       </figcaption>
       <div className="plot">
         <svg width={width} height={height} role="img" aria-label={summary} {...probe.props}>

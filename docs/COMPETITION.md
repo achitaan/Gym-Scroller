@@ -42,31 +42,42 @@ Check these too:
 
 **Name:** Second Attempt
 
-**One line:** Film a missed lift, see where the bar slowed, and test one fix through your Hevy routine.
+**One line:** Film a missed lift, see where the bar slowed, and let your own Claude or ChatGPT argue about it with measurements in hand.
 
 **What it does**
 
 > Second Attempt is for people who squat, bench and deadlift. You film a set. Your phone follows the bar and shows its speed, where
-> it slowed, and how the missed rep differs from your best one. Then you test one change for a few weeks. The question and the pass
-> mark are fixed before you start. The app puts the change in your Hevy routine after you have seen the exact edit and pressed
-> Apply. As you log sessions in Hevy, it compares them with the trend you were already on and tells you whether the change helped, or
-> that it is too close to call. It also plans your nine attempts for a meet and what to do if you miss your opener.
+> it slowed, and how the missed rep differs from your best one. Then you connect the Claude or ChatGPT account you already have. It
+> reads those measurements and tells you what they point to, and what speaks against it. It can suggest one change to
+> test. You see the exact edit to your Hevy routine and press Apply, or you do not. As you log sessions in Hevy, the app compares them
+> with the trend you were already on and says whether the change helped, or that it is too close to call.
 
 **How it uses the Hevy API**
 
 > People sign in with Hevy OAuth. The app reads workouts, exercises, routines and the unit setting. It reads body weight only if you
 > tick a separate box. After the first sync it asks only for workouts that changed, and a webhook brings in a new workout when you
-> save it. Your logged sets give the strength trend, the sets similar to the one you filmed, and the sessions of each test. The app
-> writes to one place: it updates a routine, after you approve the change. If the routine changed in Hevy in the meantime, it writes
-> nothing and asks again. Disconnecting deletes everything it holds about you.
+> save it. Your logged sets give the strength trend, the sets similar to the one you filmed, the sessions of each test, and the
+> result of each call. The app writes to one place: it updates a routine, after you approve the change. If the routine changed in Hevy
+> in the meantime, it writes nothing and asks again. Disconnecting deletes everything it holds about you.
 
-**What is AI in it, and why it is honest**
+**What is AI in it, and why it is more than a chat with Hevy connected**
 
-> Two vision models. MediaPipe Pose finds the body in each video. An RF-DETR model can find the plate, or you tap it. Both run in the
-> browser, so the video is not uploaded. The bar itself is followed by optical flow, which is ordinary image processing. The advice
-> comes from rules and statistics you can open and read, not from a language model. No Hevy data goes to an AI provider and nothing
-> is trained on it.
+> An AI that only sees a training log can say that you missed 160 kg. It cannot say why. Here it can: the bar stopped 39% of the way
+> up, your first rep was slowest at the same height and still went through, and the missed rep was slow from the start. That comes
+> from the film, and your own AI reads it through a connection you approve. We pay for no AI and need no API key.
 >
+> It has to show its evidence. In a note it leaves in the app, it cannot type a measurement. It points at one, and the app fills in
+> the figure and names it. Before a heavy set it can be put on the spot: you, the app and your AI each give the chance that you make
+> it, nobody sees the others first, and your next Hevy workout decides who was right.
+>
+> You stay in control. The AI can suggest a test or a routine edit, never apply one. There is no tool for it, and the Apply button
+> needs your own browser session. You choose what it sees: filmed sets, or your training as well, in a separate box.
+>
+> Two more models run in the browser, so the video is not uploaded: MediaPipe Pose finds the body, and an RF-DETR model can find the
+> plate. The bar itself is followed by optical flow, which is ordinary image processing. Nothing is trained on anybody's data.
+
+**How honest it is**
+
 > Speeds and strength estimates come with an uncertainty. If something cannot be measured, the app says why instead of guessing.
 > Explanations are ranked with the evidence for and against, and the app says that the ranking is not a probability. We tested it
 > only on simulated and drawn lifts with known answers, not against a lab device. The results, including the bad ones, are in
@@ -76,26 +87,37 @@ Check these too:
 
 > It closes the loop. A video finding becomes a test with a pass mark set in advance, the test becomes an edit to your Hevy routine,
 > and your own log decides. The comparison is your missed rep against your own best rep, not an ideal lifter. Progress you were
-> making anyway is not credited to the change.
+> making anyway is not credited to the change. And you can listen to it: bar speed as a tone, your best rep, then the one that failed.
+
+**Which data goes to which AI provider** (Hevy asks this in the app review)
+
+> None by default. If a user connects their own Claude (Anthropic) and ticks the box for training data, Claude reads strength
+> estimates, recent sessions of the three lifts, routines, tests and meet plans when the user asks it something. The user is told on
+> the consent page and on the privacy page. ChatGPT (OpenAI) is offered filmed sets only, which are not Hevy data, because personal
+> plans may use what they read to improve models unless the user turns that off. We ask Hevy to say whether ChatGPT may be
+> offered training data as well. It is one setting on the server. Every other AI app gets filmed sets only.
 
 Do not claim that it is the first of its kind or that it is as accurate as a bar speed sensor. We have shown neither.
 
 ## The 90 second demo
 
 Use the synthetic lifter. It needs no login and never contacts Hevy. Open the link on a phone, or in a browser window 390 pixels
-wide. Every tap below was tried in the demo account, in desktop Chromium at phone size, not on a real phone. Practise once on
-yours. Start at the welcome screen.
+wide. The taps in the app were tried in desktop Chromium at phone size, not on a real phone, and Claude itself was never connected.
+Practise once on yours. Start at the welcome screen.
 
 | Time | Tap | Say |
 |---|---|---|
 | 0:00 | **Try with a synthetic lifter** | "You missed a squat. Why, and what do you change? This lifter is generated, and marked as synthetic." |
 | 0:10 | **Why this**, under the first suggestion | "Today gives one thing to do, with its evidence and its limits." |
 | 0:20 | **Film**, then **Squat 160 kg** | "This is a filmed set. The phone followed the bar. The fourth rep failed at about 39% of the way up." |
-| 0:30 | **Show the moment**, then **3D**, then **Bar path** | "Here is where it stopped, and the same moment in an estimated 3D view." |
-| 0:45 | **Test a fix**, then **Start this test** | "One change. The question and the pass mark are fixed before it starts." |
-| 0:55 | **Put it in my routine**, **Show me the change**, **Apply to demo routine** | "This is the exact edit to the Hevy routine. Nothing is written until I press Apply. In the demo nothing goes to Hevy." |
-| 1:10 | **Tests** in the bottom bar, then **Do back-off bench press sets raise my estimated bench press max?** | "A finished test. The trend that was already there is taken out before it says yes." |
-| 1:20 | **Platform**, **On the day**, then **I missed my opener** under Squat | "On meet day it plans nine attempts. Miss the opener and it tells you what to load next." |
+| 0:30 | **Show the moment**, then **Hear both** further down | "This is where it stopped. And this is how it sounds: the best rep, then the missed one." |
+| 0:45 | Your own Claude: "What stopped my last squat? Argue against your app, then leave me a note." Then **Coach** | "My own Claude reads the measurements. It cannot type a figure: it points at one, and the app fills it in." |
+| 1:05 | **Test a fix**, **Start this test**, **Put it in my routine**, **Show me the change** | "One change, with a pass mark fixed in advance. This is the exact edit. Nobody but me can press Apply, not even the AI." |
+| 1:20 | **Today**, then the call for **Squat 172.5 kg × 1**, **Give 50%** | "Before a heavy set we each say how likely it is. Nobody sees the others first. My next Hevy workout decides." |
+
+Connect Claude before you start, and ask it once beforehand so that you know what it says. If Claude cannot be shown live, record that
+step and say that it is recorded. Not in the 90 seconds, for questions: a finished test under **Tests**, and **Platform**, **On the day**,
+for a missed opener on meet day.
 
 If a judge asks about the clip: it was drawn by a program. The bar in it was tracked from the video, but the body in it came from the
 drawing, not from the pose model. To show live tracking, film a real set, or choose a clip under **Film** and tap the plate.
@@ -130,6 +152,8 @@ so in the form.
   your workouts arrive, apply one routine edit, look at it in Hevy, then disconnect and check that your data is gone.
 - [ ] **Film a real lift on your own phone.** The app has not been tested on real gym footage. Film from the side, keep the phone
   still, and show the whole plate. Check that the ring sits on the plate and that the rep count is right.
+- [ ] **Connect your own Claude, and ChatGPT if your plan allows it.** Follow step 5 in DEPLOYMENT.md. The connection has only been tested
+  with the official client library, never with the two apps. Read their answers as a sceptic, and check one note.
 - [ ] **Ask two or three friends** to connect their accounts, so that a stranger's log has been tried.
 - [ ] **Check for secrets.** No keys, tokens or `.env` file in the repository or the form.
 - [ ] **Take the screenshots, submit the form, and apply for the app review** before 16 January 2027.
@@ -138,7 +162,8 @@ so in the form.
 
 | Clause | What it asks | Where |
 |---|---|---|
-| 5 | Say which AI providers get the data | None do. The vision models run in the browser |
+| 5 | Say which AI providers get the data, and none that reuses it | None by default. Claude, if the user connects it and ticks the box. ChatGPT gets no Hevy data until Hevy approves it. Named on `/connect-ai` and `/privacy`; tested |
+| 6(b) | No general proxy to Hevy | The AI tools give findings, trends, tests and plans. None lists workouts |
 | 6(d) | Do not combine users | Every read and write is bound to one user; tested |
 | 6(e) | Do not train on Hevy data | There is no training code |
 | 7 | Explain access before connecting | The sheet that opens from **Connect Hevy** |

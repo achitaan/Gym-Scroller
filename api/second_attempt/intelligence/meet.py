@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from itertools import pairwise
 
 import numpy as np
 from scipy.stats import norm
 
-from second_attempt.contracts import Attempt, Basis, Lift, LiftProgress, Measure, MeetPlan, MeetRequest
+from second_attempt.contracts import Attempt, Basis, Fork, Lift, LiftProgress, Measure, MeetPlan, MeetRequest
 
 from .strength import confidence_from
 
@@ -72,11 +73,18 @@ class _Belief:
     @classmethod
     def of(cls, s: Strength, missed_kg: float | None = None, misses: int = 0) -> _Belief:
         z = np.linspace(-5, 5, 201)
-        grid = s.mean + s.sd * z
         weights = norm.pdf(z)
-        if missed_kg is not None:
-            weights = weights * norm.cdf((missed_kg - grid) / s.attempt_sd) ** misses
-        return cls(grid, weights / weights.sum(), s.attempt_sd)
+        belief = cls(s.mean + s.sd * z, weights / weights.sum(), s.attempt_sd)
+        for _ in range(misses if missed_kg is not None else 0):
+            belief = belief.after(missed_kg, made=False)
+        return belief
+
+    def after(self, weight: float, made: bool) -> _Belief:
+        """What one more result says about the day."""
+        weights = self.weights * norm.cdf((self.grid - weight) * (1 if made else -1) / self.attempt_sd)
+        if weights.sum() == 0:      # nobody on this grid could have done that, so take whoever comes closest
+            weights = (self.grid == (self.grid.max() if made else self.grid.min())) * 1.0
+        return _Belief(self.grid, weights / weights.sum(), self.attempt_sd)
 
     def make(self, weight: np.ndarray | float) -> np.ndarray:
         """Chance of the lift at each strength on the grid: shape (..., grid)."""
@@ -165,7 +173,7 @@ def second_attempt_options(progress: LiftProgress, opener_kg: float, *, opener_m
     options = {}
     for name, floors in FLOORS.items():
         if opener_made:
-            belief = _made_belief(strength, opener_kg)
+            belief = _Belief.of(strength).after(opener_kg, made=True)
             weight = _choose(belief, [], 2, floors, opener_kg + increment_kg, increment_kg, 0.0, opener_kg)[0]
         else:
             belief, weight = _Belief.of(strength, opener_kg, 1), opener_kg
@@ -173,10 +181,36 @@ def second_attempt_options(progress: LiftProgress, opener_kg: float, *, opener_m
     return options
 
 
-def _made_belief(strength: Strength, opener_kg: float) -> _Belief:
-    prior = _Belief.of(strength)
-    weights = prior.weights * prior.make(opener_kg)
-    return _Belief(prior.grid, weights / weights.sum(), strength.attempt_sd)
+def _forks(lift: Lift, belief: _Belief, first: int, weights: list[float], floors: tuple[float, ...],
+           increment: float, technical: bool) -> list[Fork]:
+    """Both ways on from every attempt but the last, along the path where the earlier ones are good.
+
+    A miss is repeated. A good lift goes on to the planned weight, or at least one step up: taking the same weight
+    twice cannot raise a total.
+    """
+    out = []
+    for i, (weight, planned) in enumerate(pairwise(weights)):
+        made = belief.after(weight, made=True)
+        missed = belief if technical else belief.after(weight, made=False)
+        up = planned if planned > weight else _choose(made, [], len(weights) - i - 1, floors, weight + increment,
+                                                      increment, 0.0, weight)[0]
+        number = first + i
+        out.append(Fork(lift=lift, after=number,
+                        if_made=Attempt(lift=lift, number=number + 1, weight_kg=up, p_make=made.p_make(up)),
+                        if_missed=Attempt(lift=lift, number=number + 1, weight_kg=weight,
+                                          p_make=missed.p_make(weight))))
+        belief = made
+    return out
+
+
+def _miss_note(lift: Lift, reason: str | None, left: int) -> str:
+    what = {
+        "technical": f"You missed the {lift} opener on depth, a command or the groove, so your {lift} strength is left "
+                     "as it was. The chances do not count that the same mistake can happen again.",
+        "strength": f"You said the {lift} opener was too heavy, so your {lift} strength was revised down.",
+    }.get(reason, f"We assume that the {lift} opener was missed because it was too heavy, so your {lift} strength was "
+                  "revised down. If it was depth, a command or the groove, say so and the strength stays as it was.")
+    return what + (" The bar cannot go below that weight, so the default is to repeat it." if left else "")
 
 
 def plan(req: MeetRequest, progress: dict[Lift, LiftProgress], seed: int = 7) -> MeetPlan:
@@ -193,6 +227,7 @@ def plan(req: MeetRequest, progress: dict[Lift, LiftProgress], seed: int = 7) ->
     floors = FLOORS[req.strategy]
     totals, bombed = np.zeros(req.simulations), np.zeros(req.simulations, bool)
     attempts: list[Attempt] = []
+    forks: list[Fork] = []
     notes: list[str] = []
 
     for lift, strength in known.items():
@@ -205,20 +240,22 @@ def plan(req: MeetRequest, progress: dict[Lift, LiftProgress], seed: int = 7) ->
             notes.append(f"Your recent {lift} sets have no RPE, so the max behind these attempts is a cautious guess. "
                          "Your real chances are probably higher.")
         others = sum(s.mean for other, s in known.items() if other is not lift)
-        belief = _Belief.of(strength)
+        belief, technical = _Belief.of(strength), False
         if misses:
             opener = typed[0] if typed else _choose(belief, [], 3, floors, BAR_KG, req.increment_kg, others)[0]
-            belief = _Belief.of(strength, opener, misses)
+            technical = req.miss_reasons.get(lift) == "technical"
+            if not technical:
+                belief = _Belief.of(strength, opener, misses)
             left = 3 - misses
             chosen = typed[1:1 + left] or [opener] * min(1, left)
-            notes.append(f"Your {lift} strength was revised down after the missed opener. The bar cannot go below that "
-                         "weight, so the default is to repeat it.")
+            notes.append(_miss_note(lift, req.miss_reasons.get(lift), left))
         else:
             opener, left, chosen = BAR_KG, 3, typed
         if left:
             weights = _choose(belief, chosen, left, floors, opener, req.increment_kg, others)
             attempts += [Attempt(lift=lift, number=3 - left + i + 1, weight_kg=w, p_make=belief.p_make(w))
                          for i, w in enumerate(weights)]
+            forks += _forks(lift, belief, 4 - left, weights, floors, req.increment_kg, technical)
             best = _simulate(belief, weights, req.simulations, rng)
         else:
             best = np.zeros(req.simulations)
@@ -237,7 +274,7 @@ def plan(req: MeetRequest, progress: dict[Lift, LiftProgress], seed: int = 7) ->
                                 confidence=confidence_from(s.sd / s.mean),
                                 reason="Estimated max from your log, adjusted for the platform.")
                   for lift, s in known.items()},
-        assumptions=_assumptions(req, missing, complete) + notes, missing_lifts=missing)
+        assumptions=_assumptions(req, missing, complete) + notes, missing_lifts=missing, forks=forks)
 
 
 def _histogram(totals: np.ndarray, bombed: np.ndarray, bins: int = 30) -> list[tuple[float, float]]:
@@ -258,12 +295,13 @@ def _assumptions(req: MeetRequest, missing: list[Lift], complete: bool) -> list[
         f"{PLATFORM_SIGMA:.0%}. This is our assumption, not something we measured.",
         "Your strength on the day varies as much as your logged sessions do around their trend.",
         "Estimated maxes come from rep formulas. If you have a recent true single, trust that more.",
-        "After a miss, the same weight is repeated. Three misses on a lift end the meet with a total of zero.",
+        "The second and third attempts are for when the one before was good. After a miss, the same weight is "
+        "repeated. Three misses on a lift end the meet with a total of zero.",
         f"This {req.strategy} plan keeps the opener at {opener:.0%} or better, the second at {second:.0%} "
         f"and the third at {third:.0%}, then picks the highest expected total. Attempts you type yourself are used as "
         "they are.",
-        "The chance shown for each attempt does not depend on how earlier attempts went. Fatigue between lifts is "
-        "not modelled.",
+        "The chance of an attempt in the plan does not depend on how earlier attempts went. Only a chance given for "
+        "after a good lift or after a miss counts that result. Fatigue between lifts is not modelled.",
     ]
     if missing:
         names = ", ".join(missing)

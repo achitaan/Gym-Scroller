@@ -5,6 +5,7 @@ import math
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
+from itertools import pairwise
 
 import numpy as np
 from scipy import stats
@@ -54,6 +55,7 @@ class Trend:
     verdict: TrendVerdict
     reason: str
     change_points: list[date]
+    change_words: list[str]
 
 
 def _usual_rpe(exercises: Iterable[LoggedExercise]) -> float:
@@ -214,13 +216,30 @@ def _change_points(t: np.ndarray, y: np.ndarray, limit: int = 3) -> list[int]:
     return sorted(knots)
 
 
+def _turns(t: np.ndarray, y: np.ndarray, knots: list[int]) -> list[str]:
+    """Which way the trend turned at each bend. In words, because its date and size are too rough for figures."""
+    x = np.column_stack([np.ones(len(t)), t, *(np.maximum(0, t - t[k]) for k in knots)])
+    slopes = 7 * np.cumsum(np.linalg.lstsq(x, y, rcond=None)[0][1:]) / float(np.median(y))
+
+    def name(slope: float) -> str:
+        return "level" if abs(slope) < MIN_CHANGE else "rising" if slope > 0 else "falling"
+
+    out = []
+    for before, after in pairwise(slopes):
+        was, now = name(before), name(after)
+        steeper = "faster" if abs(after) > abs(before) else "more slowly"
+        out.append(f"from {was} to {now}" if was != now else "slightly up" if was == "level" and after > before else
+                   "slightly down" if was == "level" else f"{now} {steeper}")
+    return out
+
+
 def fit_trend(points: list[E1RMPoint], today: date) -> Trend:
     """Trend over best-per-session estimates, honest about when there is not enough to say."""
     points = [p for p in points if p.day <= today][-MAX_FIT_POINTS:]
     none_yet = TrendVerdict.not_enough_data
     if not points:
         reason = "No working sets of this lift are in your log yet."
-        return Trend([], Measure.missing("kg", reason), Measure.missing("kg/week", reason), none_yet, reason, [])
+        return Trend([], Measure.missing("kg", reason), Measure.missing("kg/week", reason), none_yet, reason, [], [])
     t = np.array([(p.day - points[0].day).days for p in points], float)
     y = np.array([p.e1rm.value for p in points])
     level, sd = _smooth(t, y)
@@ -237,10 +256,10 @@ def fit_trend(points: list[E1RMPoint], today: date) -> Trend:
                       reason=strength.METHOD + note)
 
     knots = _change_points(t, y)
-    changes = [points[k].day for k in knots]
+    changes = [points[k].day for k in knots], _turns(t, y, knots)
 
     def undecided(reason: str, slope: Measure | None = None) -> Trend:
-        return Trend(fitted, current, slope or Measure.missing("kg/week", reason), none_yet, reason, changes)
+        return Trend(fitted, current, slope or Measure.missing("kg/week", reason), none_yet, reason, *changes)
 
     if idle > STALE_DAYS:
         return undecided(f"Your last session of this lift was {idle} days ago, too long to call a current trend.")
@@ -260,14 +279,21 @@ def fit_trend(points: list[E1RMPoint], today: date) -> Trend:
                     confidence=float(min(0.95, max(0.1, 1 - half / (0.03 * level[-1])))),
                     reason=f"Robust line through {count} sessions over {span} days.")
     percent, margin = 100 * weekly / level[-1], 100 * half / level[-1]
-    detail = f"{percent:+.1f}% per week (plus or minus {margin:.1f}) over {count} sessions in {span} days."
+    # ± means one standard deviation everywhere. This wider range is the one the verdict uses, so it has a name.
+    low, high = percent - margin, percent + margin
+    detail = (f"{_signed(percent)}% per week ({2 * VERDICT_LEVEL - 1:.0%} range {_signed(low)} to {_signed(high)}) "
+              f"over {count} sessions in {span} days.")
     if weekly > max(half, MIN_CHANGE * level[-1]):
-        return Trend(fitted, current, slope, TrendVerdict.improving, f"Going up: {detail}", changes)
+        return Trend(fitted, current, slope, TrendVerdict.improving, f"Going up: {detail}", *changes)
     if weekly < -max(half, MIN_CHANGE * level[-1]):
-        return Trend(fitted, current, slope, TrendVerdict.declining, f"Going down: {detail}", changes)
+        return Trend(fitted, current, slope, TrendVerdict.declining, f"Going down: {detail}", *changes)
     if margin > 100 * MAX_FLAT_UNCERTAINTY:
         return undecided(f"Your sessions vary too much to call it yet: {detail}", slope)
-    return Trend(fitted, current, slope, TrendVerdict.flat, f"No clear change: {detail}", changes)
+    return Trend(fitted, current, slope, TrendVerdict.flat, f"No clear change: {detail}", *changes)
+
+
+def _signed(x: float) -> str:
+    return f"{round(x, 1) + 0.0:+.1f}"          # the sum turns -0.0 into 0.0
 
 
 def lift_progress(workouts: list[Workout], templates: list[ExerciseTemplate], lift: Lift, today: date) -> LiftProgress:
@@ -285,4 +311,5 @@ def lift_progress(workouts: list[Workout], templates: list[ExerciseTemplate], li
                     missed += sum(map(strength.is_missed, exercise.sets))
     return LiftProgress(lift=lift, template_ids=list(used), points=points, fitted=trend.fitted,
                         current_e1rm=trend.current, slope_kg_per_week=trend.slope, verdict=trend.verdict,
-                        verdict_reason=trend.reason, change_points=trend.change_points, missed_sets=missed)
+                        verdict_reason=trend.reason, change_points=trend.change_points,
+                        change_words=trend.change_words, missed_sets=missed)

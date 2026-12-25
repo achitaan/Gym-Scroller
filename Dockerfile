@@ -39,4 +39,5 @@ USER app
 ENV SA_ENV=production SA_WEB_DIST=/app/web/dist SA_MODEL_DIR=/app/models PORT=8000
 EXPOSE 8000
 # Connections are kept longer than any usual proxy keeps them, or the proxy now and then reuses one that has just been closed.
-CMD ["sh", "-c", "python -c 'from second_attempt.config import Settings; Settings().check()' && alembic upgrade head && exec uvicorn second_attempt.main:app --host 0.0.0.0 --port $PORT --timeout-keep-alive 75 --proxy-headers --forwarded-allow-ips='*'"]
+# Without a proxy in front, X-Forwarded-For is whatever the client wrote, so uvicorn must not take the address from it.
+CMD ["sh", "-c", "python -c 'from second_attempt.config import Settings; Settings().check()' && alembic upgrade head && if [ \"${SA_TRUSTED_PROXIES:-1}\" -gt 0 ]; then proxy='--proxy-headers --forwarded-allow-ips=*'; else proxy=--no-proxy-headers; fi && exec uvicorn second_attempt.main:app --host 0.0.0.0 --port $PORT --timeout-keep-alive 75 $proxy"]

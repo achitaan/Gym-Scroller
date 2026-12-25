@@ -28,8 +28,10 @@ from .errors import AppError, HevyKeyLost
 log = logging.getLogger(__name__)
 SESSION_COOKIE = "sa_session"
 STATE_COOKIE = "sa_oauth_state"
+AI_COOKIE = "sa_ai_request"          # which request of an AI app this browser started
 SESSION_LIFETIME = timedelta(days=30)
 DEMO_LIFETIME = timedelta(hours=24)
+AI_REQUEST_LIFETIME = timedelta(minutes=10)
 STATE_LIFETIME_S = 600              # Hevy's authorization code also expires after 10 minutes
 
 ANALYSES_PATH, UPLOAD_PATH = "/api/analyses", "/api/analyses/upload"
@@ -37,6 +39,15 @@ JSON_BODY_LIMIT = 1_000_000
 # 7200 frames is the contract's maximum; about 5 kB of JSON per frame with both pose arrays.
 TRACKED_SET_LIMIT = 40_000_000
 MULTIPART_OVERHEAD = 1_000_000
+AI_BODY_LIMITS = {"/authorize": 64_000, "/token": 64_000, "/register": 64_000, "/revoke": 64_000, "/mcp": 256_000}
+# How long a body may take: this much, plus the time it needs at a speed that every usable phone connection reaches.
+# So a tracked set of 40 MB gets over an hour, and a request that only pretends to send something half a minute.
+BODY_GRACE_S, BODY_MIN_SPEED, BODY_PAUSE_S = 30, 10_000, 60
+
+# Claude and ChatGPT may open the sign-in in a popup. The stricter policy would cut the popup's tie to their page.
+POPUP_PATHS = {"/authorize", "/connect-ai", "/api/auth/hevy/start", "/api/auth/hevy/callback"}
+KNOWN_REGISTER = "/register for Claude and ChatGPT"      # the name of their own limit
+AI_PATHS = {"/authorize", "/token", "/register", "/revoke", "/mcp"}         # answers with tokens or user data
 
 CSP = "; ".join([
     "default-src 'self'",
@@ -60,7 +71,7 @@ def cookie_name(name: str, secure: bool) -> str:
 
 
 class Signer:
-    """Keyed hashes for session ids, CSRF tokens and the OAuth state cookie."""
+    """Keyed hashes for session ids, CSRF tokens, the OAuth state cookie, and what AI apps are given."""
 
     def __init__(self, settings: Settings):
         self._key = settings.effective_session_secret.encode()
@@ -70,6 +81,10 @@ class Signer:
 
     def session_hash(self, token: str) -> str:
         return self._mac("session", token)
+
+    def ai_hash(self, purpose: str, value: str) -> str:
+        """The purpose is part of the hash, so a refresh token cannot be used as an access token."""
+        return self._mac(f"ai-{purpose}", value)
 
     def csrf_token(self, session_token: str) -> str:
         return self._mac("csrf", session_token)
@@ -137,8 +152,12 @@ def client_address(request: HTTPConnection, trusted_proxies: int) -> str:
         parsed = ipaddress.ip_address(address)
     except ValueError:
         return address[:64]
-    # One IPv6 customer holds at least a /64, so single addresses mean nothing.
-    return str(ipaddress.ip_network((parsed, 64), strict=False)) if parsed.version == 6 else str(parsed)
+    if parsed.version == 6:
+        if parsed.ipv4_mapped:      # how a server that listens on both kinds sees an IPv4 client
+            return str(parsed.ipv4_mapped)
+        # One IPv6 customer holds at least a /64, so single addresses mean nothing.
+        return str(ipaddress.ip_network((parsed, 64), strict=False))
+    return str(parsed)
 
 
 class Quota:
@@ -197,7 +216,11 @@ class SecurityHeaders:
                 headers = MutableHeaders(scope=message)
                 for name, value in self.headers.items():
                     headers[name] = value
-                if scope["path"].startswith("/api/"):
+                if scope["path"] in POPUP_PATHS:
+                    headers["Cross-Origin-Opener-Policy"] = "unsafe-none"
+                if scope["path"] in AI_PATHS:
+                    headers["Cache-Control"] = "no-store"
+                elif scope["path"].startswith("/api/"):
                     headers.setdefault("Cache-Control", "no-store")
             await send(message)
 
@@ -239,7 +262,8 @@ def _where(error: BaseException | None) -> str:
 
 
 class BodyLimit:
-    """`admit` runs before a large body is read: without it anyone could make us receive and parse one."""
+    """How large a body may be and how long it may take. `admit` runs before a large one is read: without it anyone
+    could make us receive and parse one."""
 
     def __init__(self, app: ASGIApp, max_upload_mb: int, admit: Callable[[Request], Awaitable[None]]):
         self.app, self.admit = app, admit
@@ -249,7 +273,7 @@ class BodyLimit:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        limit = JSON_BODY_LIMIT
+        limit = AI_BODY_LIMITS.get(scope["path"], JSON_BODY_LIMIT)
         if scope["method"] == "POST" and scope["path"] in self.limits:
             try:
                 await self.admit(Request(scope))
@@ -258,12 +282,21 @@ class BodyLimit:
                 return await JSONResponse(refusal.model_dump(), error.status)(scope, receive, send)
             limit = self.limits[scope["path"]]
         declared = Headers(scope=scope).get("content-length", "0")
-        received = 0
+        received, begun, complete = 0, None, False
 
         async def limited() -> Message:
-            nonlocal received
-            message = await receive()
+            nonlocal received, begun, complete
+            if complete:            # the app now waits for the client to hang up, which may take as long as it likes
+                return await receive()
+            begun = begun or time.monotonic()
+            left = begun + BODY_GRACE_S + received / BODY_MIN_SPEED - time.monotonic()
+            try:
+                async with asyncio.timeout(min(left, BODY_PAUSE_S)):
+                    message = await receive()
+            except TimeoutError:
+                raise HTTPException(408, "This took too long to arrive. Try again.", {"Connection": "close"}) from None
             received += len(message.get("body", b""))
+            complete = not message.get("more_body", False)
             if received > limit or (declared.isdigit() and int(declared) > limit):
                 raise HTTPException(413, "This upload is too large.")
             return message

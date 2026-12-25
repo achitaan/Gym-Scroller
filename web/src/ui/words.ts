@@ -18,4 +18,9 @@ export const STATUS: Record<ExperimentStatus, string> = {
   proposed: "Not started", running: "Running", ready_to_read: "Ready to read", concluded: "Finished", abandoned: "Abandoned",
 };
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-export const percent = (p: number) => (p > 0 && p < 0.01 ? "<1%" : p < 1 && p > 0.99 ? ">99%" : `${Math.round(p * 100)}%`);
+/** A chance. Our estimates are never certain, so it does not round to 0% or 100%. */
+export const chance = (p: number) => (p >= 0.995 ? "over 99%" : p < 0.005 ? "under 1%" : `${Math.round(p * 100)}%`);
+/** A share of things that were counted, where none and all are real answers. */
+export const percent = (p: number) => (p <= 0 || p >= 1 ? `${Math.round(p * 100)}%` : chance(p));
+/** Said once on every page that prints a ±. */
+export const PLUS_MINUS = "± is one standard deviation: the true value is inside about two times in three.";

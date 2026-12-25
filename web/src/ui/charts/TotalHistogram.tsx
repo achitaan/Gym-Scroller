@@ -1,6 +1,6 @@
 import type { MeetPlan } from "@/contracts";
 import { useUnits } from "../units";
-import { percent } from "../words";
+import { chance } from "../words";
 import { scale, ticks, useProbe, useWidth } from "./frame";
 
 /** Totals only move in 2.5 kg steps, so bars narrower than 5 kg would show the rounding and not the spread. */
@@ -56,11 +56,11 @@ export function TotalHistogram({ plan }: { plan: MeetPlan }) {
         {sel && (
           <div className="tip" role="status" style={{ left: Math.min(width - 150, Math.max(0, x(sel[0]) - 75)), top: -34 }}>
             <strong className="num">{weight(sel[0] - gap / 2)} to {weight(sel[0] + gap / 2)}</strong>
-            <span>{percent(sel[1])} of simulated meets</span>
+            <span>{chance(sel[1])} of simulated meets</span>
           </div>
         )}
       </div>
-      <figcaption className="quiet">The stronger bars hold the middle 80% of simulated totals, in {weightUnit}.{bombed > 0 && ` The ${percent(bombed)} of meets that end without a total are not drawn.`}</figcaption>
+      <figcaption className="quiet">The stronger bars hold the middle 80% of simulated totals, in {weightUnit}.{bombed > 0 && ` Meets that end without a total (${chance(bombed)}) are not drawn.`}</figcaption>
     </figure>
   );
 }

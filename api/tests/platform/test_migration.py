@@ -14,6 +14,7 @@ from second_attempt.storage import make_engine, make_sessions
 from second_attempt.storage.models import User
 
 from ..fake_hevy import data
+from .ai_app import App, query
 from .conftest import make_settings, running
 
 API = Path(__file__).parents[2]
@@ -76,3 +77,43 @@ async def test_two_server_processes_do_not_spend_a_refresh_token_twice(tmp_path,
             await engine.dispose()
         assert set(tokens) == {"access-2"} and harness.hevy.issued == 2
         await browser.post("/api/auth/disconnect")
+
+
+@pytest.mark.skipif(not POSTGRES, reason="SA_TEST_POSTGRES_URL is not set")
+async def test_ai_tokens_are_spent_once_on_postgres(tmp_path, postgres):
+    """Only a real server runs these at the same time, and only there can they lock each other out."""
+    async with running(make_settings(tmp_path, database_url=postgres)) as harness:
+        browser = harness.browser()
+        await browser.connect(harness.hevy, "u1")
+        app = App(harness)
+        code = await app.allowed(browser)
+        spent = await asyncio.gather(*(app.redeem(code) for _ in range(6)))
+        assert sorted(r.status_code for r in spent) == [200] + [400] * 5
+        await app.connect(browser)
+        answers = await asyncio.gather(*(app.refresh() for _ in range(6)), browser.post("/api/auth/disconnect"))
+        assert {r.status_code for r in answers} <= {200, 204, 400}
+        assert set((await harness.row_counts()).values()) == {0}
+
+
+@pytest.mark.skipif(not POSTGRES, reason="SA_TEST_POSTGRES_URL is not set")
+async def test_an_app_connected_twice_at_once_has_one_connection_on_postgres(tmp_path, postgres):
+    async with running(make_settings(tmp_path, database_url=postgres)) as harness:
+        browsers = [harness.browser() for _ in range(4)]
+        first = App(harness)
+        await first.register()
+        for browser in browsers:
+            await browser.connect(harness.hevy, "u1")
+        for _ in range(10):
+            asked = []
+            for browser in browsers:
+                app = App(harness)
+                app.info = first.info
+                asked.append((browser, app, await app.ask(browser)))
+            answers = await asyncio.gather(*(
+                b.post(f"/api/ai/requests/{request}/approve", json={}) for b, _, request in asked))
+            assert [a.status_code for a in answers] == [200] * 4
+            assert (await harness.row_counts())["ai_connections"] == 1
+            redeemed = [await app.redeem(query(a.json()["redirect_to"])["code"])
+                        for a, (_, app, _) in zip(answers, asked, strict=True)]
+            assert sorted(r.status_code for r in redeemed) == [200, 400, 400, 400]      # the later one won
+        await browsers[0].post("/api/auth/disconnect")

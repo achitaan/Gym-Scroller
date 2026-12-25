@@ -1,6 +1,6 @@
 import type {
-  AnalyseRequest, ApiError as ApiErrorBody, CoachBrief, E1RMPoint, ExerciseTemplate, Experiment, Lift, LiftProgress, MeetPlan, MeetRequest,
-  Routine, RoutineChange, RoutineProposal, Session, SetAnalysis, SimilarSet, SyncResult, UnitSystem, Workout,
+  AiDecision, AiOverview, AiRedirect, AiRequest, AnalyseRequest, ApiError as ApiErrorBody, Call, CallBoard, CallReplay, CoachBrief, E1RMPoint, ExerciseTemplate, Experiment, Lift,
+  LiftProgress, MeetPlan, MeetRequest, Routine, RoutineChange, RoutineProposal, Session, SetAnalysis, SimilarSet, SyncResult, UnitSystem, Workout,
 } from "@/contracts";
 
 export class ApiError extends Error {
@@ -95,4 +95,15 @@ export const api = {
   applyProposal: (proposalId: string) => post<RoutineProposal>(`/proposals/${id(proposalId)}/apply`),
   rejectProposal: (proposalId: string) => post<RoutineProposal>(`/proposals/${id(proposalId)}/reject`),
   planMeet: (req: MeetRequest) => post<MeetPlan>("/meet/plan", req),
+  calls: () => get<CallBoard>("/calls"),
+  replayCalls: () => get<CallReplay>("/calls/replay"),
+  makeCall: (set: { lift: Lift; weight_kg: number; reps: number }) => post<Call>("/calls", set),
+  giveNumber: (callId: string, chance: number) => post<Call>(`/calls/${id(callId)}/number`, { p_make: chance }),
+  dropCall: (callId: string) => post<Call>(`/calls/${id(callId)}/drop`),
+  ai: () => get<AiOverview>("/ai"),
+  aiRequest: (requestId: string) => get<AiRequest>(`/ai/requests/${id(requestId)}`),
+  approveAi: (requestId: string, decision: AiDecision) => post<AiRedirect>(`/ai/requests/${id(requestId)}/approve`, decision),
+  denyAi: (requestId: string) => post<AiRedirect>(`/ai/requests/${id(requestId)}/deny`),
+  disconnectAi: (connectionId: string) => request<void>("DELETE", `/ai/connections/${id(connectionId)}`),
+  deleteNote: (noteId: string) => request<void>("DELETE", `/ai/notes/${id(noteId)}`),
 };

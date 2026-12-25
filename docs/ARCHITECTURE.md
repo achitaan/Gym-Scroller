@@ -4,6 +4,7 @@
 > writes that test into your Hevy routine if you approve it, and later says whether it worked, or that it cannot tell.
 
 The product is a loop, not a dashboard: **Film → Find the break → Test one fix → Read the result → Plan the platform.**
+The lifter's own Claude or ChatGPT can read every step of it, and can only suggest.
 
 ## Shape
 
@@ -16,6 +17,8 @@ phone browser (React/Vite)                       one container (FastAPI)        
 │ three.js reconstruction, bar path  │   Set    │  hevy/  storage/         │         └──────────┘
 └────────────────────────────────────┘          └───────────┬──────────────┘
       no screen uploads the video                       PostgreSQL (tokens encrypted)
+                                                            ▲
+the lifter's own Claude or ChatGPT ── OAuth 2.1, /mcp ──────┘  asks us; we never call an AI provider
 ```
 
 `vision/` on the server makes the same hand-off (`TrackedSet`) with OpenCV, ONNX Runtime and the full-size plate detector, but
@@ -30,7 +33,8 @@ the request ends. No screen of the app calls that endpoint today.
 | PyTorch + ONNX Runtime | ONNX Runtime only | Nothing is trained here, and the plate detector is published as ONNX. |
 | Pose | MediaPipe Pose Landmarker (Apache-2.0) | Runs in the browser and returns 3D landmarks in metres. It is sampled about 10 times a second. The analysis interpolates joints across gaps of up to 0.3 s and reports longer ones as missing. |
 | Barbell | Lucas-Kanade optical flow in a TypeScript worker, started by a tap; optional RF-DETR near-plate detector (Apache-2.0) | Velocity needs sub-pixel motion on every analysed frame (30 a second), which optical flow gives. Tapping the plate always works. The detector and its runtime are a first download of 53 MB, so the app searches unasked only once they are cached. Until then the screen offers a button and states the size. |
-| LLM | None | The coach is a set of rules whose steps the user can read. No Hevy data goes to an AI provider, so clause 5 of the Hevy terms has nothing to disclose. |
+| LLM | The user's own, through a [Model Context Protocol](https://modelcontextprotocol.io) server built with the official Python SDK | No API key, no cost for us, and no AI provider gets anything unless the user connects it and agrees. The advice on Today still comes from rules whose steps the user can read, so the app works without any AI. |
+| Letting AI apps in | Our own OAuth 2.1 authorization server (PKCE, one-time codes, rotating refresh tokens), on the SDK's protocol code | Claude and ChatGPT sign in with OAuth. Apps register themselves. The newer way, where the client id is a URL we would fetch, is left out: it would let strangers send requests from our server. |
 
 ## Modules and their interfaces
 
@@ -54,8 +58,29 @@ All types are in `api/second_attempt/contracts` (Pydantic) and generated into `w
 | 11 | Progress | `intelligence.progress.lift_progress(workouts, templates, lift, today) -> LiftProgress` |
 | 12 | Competition | `intelligence.meet.plan(req, progress: dict[Lift, LiftProgress], seed=7) -> MeetPlan` |
 | 13 | Coaching | `intelligence.coach.brief(workouts, templates, progress, analyses, experiments, now) -> CoachBrief` |
+| 14 | The call | `intelligence.calls`: `forecast(...)`, `settle(call, sessions, now, synced_at)`, `duels(calls)`, `replay(workouts, templates)`; the rules are in its docstring |
+| 15 | Lift as sound | web `viz/sound.ts`: speed to pitch, Web Audio; `viz/HearLift.tsx` |
 | - | Lift mapping | `intelligence.lifts.classify(template: ExerciseTemplate) -> Lift \| None` |
 | - | Routine edits | `intelligence.routine_edits.apply_changes(routine, changes) -> Routine` (pure) |
+
+## Your own AI
+
+`api/second_attempt/ai/`: `oauth.py` decides who may come in, `call.py` says who asks and what they may see, `views.py` is what they
+read, `suggest.py` what they may leave behind, `facts.py` names every measurement, `server.py` lists the tools.
+
+- **Two levels, chosen by the user on the page `/connect-ai`.** `film` is what the camera measured. `training` is everything that
+  rests on Hevy data: weights, strength estimates, routines, tests, meet plans, calls. It has its own box, which starts unticked, and
+  is offered only to apps in `SA_AI_TRAINING_APPS`. The level is checked again at every use of a token. Every filmed set passes
+  `camera_only` before it goes to an app without `training`, which also drops a weight that came from Hevy.
+- **Which app it is** comes from the address the browser returns to (claude.ai, chatgpt.com), never from the name the app gives.
+- **It reads and suggests.** There is no tool that applies, starts, deletes or writes to Hevy. A test, a routine edit or a note waits
+  in the app under the name of the AI. Applying needs the user's browser session, which an AI app does not have.
+- **It cannot type a figure.** In a note it writes `{1}`, `{2}` and cites measurements by reference. We look them up for this user and
+  fill them in with their label. Other figures are refused. The words stay the AI's own and can still be wrong, and the app says so.
+- **Disconnect** deletes the connection and its tokens. The next request fails.
+
+At the root of the site, because clients look for them there: `/mcp`, `/authorize`, `/token`, `/register`, `/revoke`,
+`/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-authorization-server`. They need https, or localhost.
 
 ## HTTP API (all under `/api`)
 
@@ -93,12 +118,24 @@ webhook. Errors are an `ApiError` body with a matching status. Each user has req
 | GET `/proposals` | → `RoutineProposal[]` |
 | POST `/proposals/{id}/apply` \| `/reject` | → `RoutineProposal` (apply re-reads the routine; 409 + `stale` if it changed; demo never calls Hevy) |
 | POST `/meet/plan` | `MeetRequest` → `MeetPlan` |
+| GET `/ai` | → `AiOverview`: the address for AI apps, connections, notes |
+| GET `/ai/requests/{id}` | → `AiRequest`, what an app asks for. 404 in any browser but the one it began in |
+| POST `/ai/requests/{id}/approve` \| `/deny` | `AiDecision` → `AiRedirect`, where the browser goes next |
+| DELETE `/ai/connections/{id}`, `/ai/notes/{id}` | → 204 |
+| GET / POST `/calls` | → `CallBoard` / `{lift, weight_kg, reps}` → `Call`. The app gives its number here and does not show it |
+| POST `/calls/{id}/number` \| `/drop` | → `Call`. A number cannot be changed |
+| GET `/calls/replay` | → `CallReplay`: how the app would have called the heavy sets already in the log |
 | POST `/hevy/webhook` | `workout.created`, checked against the `Hevy-Signature` header → `{ok}`; the workout is fetched after answering |
 | GET `/healthz` | → `{status}`; also at `/healthz` without `/api` |
 
 ## Data rules (from the Hevy developer terms, read 2026-12-25)
 
 - Clause 6(e), no training: there is no training code in this project.
+- Clause 5, AI providers: none gets anything from us by default. A user can connect their own Claude, which then may read training data if
+  they tick the box; the privacy page names it. ChatGPT gets filmed sets only, because personal plans may use what they read to
+  improve models and clause 5 wants a provider that does not. The server setting changes that once Hevy approves it.
+- Clause 6(b), no general proxy: the AI tools return findings, trends, tests and plans. There is no tool that lists workouts. Hevy has
+  its own connector for that, and we point to it.
 - Clause 6(d), no combining of users: user data is read and written through a `Repo` bound to one user id. No query aggregates
   over users.
 - Clause 9, deletion: disconnecting deletes the user row, and every other table follows by `ON DELETE CASCADE`. The same happens
@@ -107,4 +144,5 @@ webhook. Errors are an `ApiError` body with a matching status. Each user has req
 - Clause 11, branding: "independent companion", no Hevy logo.
 - Tokens are encrypted with Fernet, never logged and never sent to the browser. A refresh token works once, so a row lock guards
   the refresh and the new pair is saved before it is used.
-- The one call that changes anything in Hevy is `PUT /v1/routines/{id}`, and only `/proposals/{id}/apply` makes it.
+- The one call that changes anything in Hevy is `PUT /v1/routines/{id}`, and only `/proposals/{id}/apply` makes it. It needs the
+  user's browser session, so no AI app can reach it.

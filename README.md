@@ -1,6 +1,6 @@
 # Second Attempt
 
-You missed the lift. Find out where, then fix one thing.
+You missed the lift. Find out where, then fix one thing. Bring your own Claude or ChatGPT to argue about it.
 
 In a powerlifting meet you get three attempts. The second one is where you respond to what just happened. This app does the
 same for training: film a squat, bench or deadlift, see where the bar slowed, test one change through your Hevy routine, and
@@ -19,6 +19,13 @@ An independent companion for [Hevy](https://www.hevyapp.com). Not made or endors
    the change. "Too close to call" is a normal answer.
 5. **Plan the platform.** Nine attempts with a make chance each, the total they are likely to add up to, and what to do after a
    missed opener.
+
+6. **Bring your own AI.** Connect your Claude or ChatGPT account, with no API key. It reads what the camera measured and answers in
+   its own app. It can leave a note, suggest a test or suggest a routine edit. It cannot apply anything: that button is yours.
+   In a note it cannot type a measurement either. It points at one, and the app fills in the number.
+7. **Call it first.** Before a heavy set you, the app and your AI each say how likely you are to make it, and nobody sees the
+   others first. Your next Hevy workout decides who knows you best.
+8. **Hear the lift.** Bar speed as a tone. Play your best rep, then the one you missed.
 
 Whatever cannot be measured is shown as missing, with the reason.
 
@@ -39,7 +46,8 @@ cd api && ../.venv/bin/uvicorn second_attempt.main:app
 ```
 
 Open <http://localhost:8000> and choose **Try with a synthetic lifter**. Everything in that account is generated and marked as
-synthetic. It runs through the same analysis code as real data. To connect Hevy, follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+synthetic. It runs through the same analysis code as real data. To connect Hevy, Claude or ChatGPT, follow
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Claude and ChatGPT need a public https address; `localhost` is not enough.
 
 Tapping the plate always works. **Find plate** looks for it. Without the plate detector it searches for a round rim near your
 wrists. With it, a detection model searches the whole picture. Build the detector once (the Docker image does this for you):
@@ -66,8 +74,8 @@ With the server running, walk the whole loop in a browser. It needs Playwright, 
 (cd web && npm install --no-save playwright && npx playwright install chromium) && node web/e2e/smoke.cjs http://localhost:8000
 ```
 
-`web/e2e/` also holds checks for awkward clips (`clips.cjs`), accessibility (`a11y.cjs`), download size (`budget.cjs`) and the
-whole Hevy round trip against a stand-in server (`hevy.cjs`).
+`web/e2e/` also holds checks for awkward clips (`clips.cjs`), accessibility (`a11y.cjs`), download size (`budget.cjs`), connecting an
+AI app and deciding on what it suggests (`coach.cjs`), and the whole Hevy round trip against a stand-in server (`hevy.cjs`).
 
 Add a folder name at the end to save three screenshots.
 

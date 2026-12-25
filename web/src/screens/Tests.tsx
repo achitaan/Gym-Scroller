@@ -6,7 +6,9 @@ import { Button, ButtonLink, Chip, Icon, Link, MeasureText, navigate, Notice, Pa
 import { ArmPlot } from "@/ui/charts/ArmPlot";
 import { longDate, shortDate } from "@/ui/dates";
 import { formatMeasure, useUnits } from "@/ui/units";
-import { LIFT_NAME, percent, plural, STATUS } from "@/ui/words";
+import { chance, LIFT_NAME, plural, PLUS_MINUS, STATUS } from "@/ui/words";
+import { AboutTest } from "./coach/About";
+import { Suggested } from "./coach/Words";
 import { ProposalReview, RoutineSheet } from "./RoutineEdit";
 import { EvidenceList, Limits, Loaded } from "./shared";
 
@@ -66,7 +68,8 @@ function TestRow({ e }: { e: Experiment }) {
       <Link href={`/tests/${encodeURIComponent(e.id)}`}>
         <div>
           <h3>{e.question}</h3>
-          <p className="quiet">{LIFT_NAME[e.lift]}. {e.status === "proposed" ? `${e.sessions_per_arm} sessions per side.` : e.result ? "" : `${c.intervention} of ${e.sessions_per_arm} test sessions done.`}</p>
+          <p className="quiet">{LIFT_NAME[e.lift]}. {e.status === "proposed" ? `${plural(e.sessions_per_arm, "session")} with the change.` : e.result ? "" : `${c.intervention} of ${e.sessions_per_arm} test sessions done.`}</p>
+          {e.suggested_by && <Suggested by={e.suggested_by} />}
         </div>
         {e.result ? <Chip tone="strong">{VERDICT[e.result.verdict]}</Chip> : e.status === "abandoned" ? <Chip>Abandoned</Chip> : <Tally done={c.intervention} of={e.sessions_per_arm} />}
         <Icon name="next" width={18} height={18} />
@@ -116,6 +119,8 @@ function Detail({ e }: { e: Experiment }) {
   const c = counts(e);
   const min = formatMeasure({ value: e.minimum_effect, unit: e.unit }, system);
   const active = e.status === "running" || e.status === "ready_to_read";
+  const over = e.status === "concluded" || e.status === "abandoned";
+  const theirChange = !!e.suggested_by && !e.evidence?.length;     // no finding of ours led to it: the app chose the change itself
   const hasEdits = (e.changes ?? []).length > 0;
 
   return (
@@ -124,6 +129,7 @@ function Detail({ e }: { e: Experiment }) {
       <header>
         <p className="quiet" ref={status} tabIndex={-1}>{LIFT_NAME[e.lift]}. {STATUS[e.status]}{e.started_on ? `, started ${longDate(e.started_on)}` : ""}.</p>
         <h1 className="hero">{e.question}</h1>
+        {e.suggested_by && <Suggested by={e.suggested_by} reason={e.suggested_reason} />}
       </header>
 
       {e.result && (
@@ -131,9 +137,10 @@ function Detail({ e }: { e: Experiment }) {
           <h2>{VERDICT[e.result.verdict]}</h2>
           <dl className="readout">
             <div><dt>Difference, test minus baseline</dt><dd className="big"><MeasureText measure={e.result.effect} signed note={e.result.effect.value == null} /></dd></div>
-            <div><dt>Chance the test side is better</dt><dd className="big">{e.result.probability_better != null ? <span className="num">{percent(e.result.probability_better)}</span> : <span className="muted small">Not enough sessions to say</span>}</dd></div>
+            <div><dt>Chance the test side is better</dt><dd className="big">{e.result.probability_better != null ? <span className="num">{chance(e.result.probability_better)}</span> : <span className="muted small">Not enough sessions to say</span>}</dd></div>
             <div><dt>Sessions</dt><dd className="big"><span className="num">{e.result.n_baseline}<small>vs</small> {e.result.n_intervention}</span></dd></div>
           </dl>
+          {e.result.effect.sigma != null && <p className="quiet">{PLUS_MINUS}</p>}
           <p>{e.result.explanation}</p>
         </section>
       )}
@@ -141,7 +148,7 @@ function Detail({ e }: { e: Experiment }) {
       <div className="test-cols">
         <div className="stack-lg">
           <section aria-labelledby="obs-h">
-            <h2 id="obs-h">Sessions so far</h2>
+            <h2 id="obs-h">{over ? "Sessions" : "Sessions so far"}</h2>
             <ArmPlot experiment={e} />
             {(e.observations?.length ?? 0) > 0 && <p className="quiet">Landing past the dashed line is what the test looks for. The final reading also takes out the trend you were already on, so the dots alone do not decide it.</p>}
             {(e.observations?.length ?? 0) > 0 && (
@@ -160,15 +167,16 @@ function Detail({ e }: { e: Experiment }) {
           {(e.evidence?.length ?? 0) > 0 && (
             <section><h2>Why this test</h2><EvidenceList items={e.evidence!} />{e.source_analysis_id && <Link href={`/film/${e.source_analysis_id}`} className="small">Open the set it came from</Link>}</section>
           )}
+          <AboutTest id={e.id} finished={e.status === "concluded"} />
         </div>
         <section className="protocol" aria-labelledby="plan-h">
           <h2 id="plan-h">Fixed before the test began</h2>
           <dl>
             <div><dt>Expectation</dt><dd>{e.hypothesis}</dd></div>
             <div><dt>Baseline</dt><dd><strong>{e.baseline.label}</strong>{e.baseline.instruction}</dd></div>
-            <div><dt>Test</dt><dd><strong>{e.intervention.label}</strong>{e.intervention.instruction}</dd></div>
+            <div><dt>Test</dt><dd><strong>{e.intervention.label}</strong>{e.intervention.instruction}{theirChange && <span className="quiet theirs">The change is in the words of {e.suggested_by}, not checked by us.</span>}</dd></div>
             <div><dt>Pass mark</dt><dd>{e.metric_label} has to be {e.higher_is_better ? "higher" : "lower"} by at least <strong className="inline">{min?.value} {min?.unit}</strong> on average, beyond any trend you were already on.</dd></div>
-            <div><dt>Length</dt><dd>{plural(e.sessions_per_arm, "session")} per side. Now at {c.baseline} baseline and {c.intervention} test.</dd></div>
+            <div><dt>Length</dt><dd>{plural(e.sessions_per_arm, "session")} with the change. {!over && e.takes} {over ? "It ended with" : "Now at"} {c.baseline} baseline and {c.intervention} test.</dd></div>
           </dl>
           <div className="actions">
             {e.status === "proposed" && <Button block busy={act.busy} onClick={() => void act.run("start")}>Start this test</Button>}

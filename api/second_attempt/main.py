@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,16 +17,18 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException
 from starlette.middleware.gzip import GZipMiddleware
 
+from .ai import oauth as ai_oauth
+from .ai import server as ai_server
 from .config import Settings, get_settings
 from .contracts import ApiError
-from .errors import AppError, HevyDisconnected, HevyKeyLost
+from .errors import AppError, HevyDisconnected, HevyKeyLost, not_found
 from .hevy import HevyClient, HevyOAuth, HevySync, RateLimiter
 from .routes import api
 from .routes.analyses import delete_abandoned_uploads
 from .routes.deps import Services, admit_large_body, clear_session_cookie
 from .security import BodyLimit, ErrorBoundary, SecurityHeaders, Signer, TokenVault
 from .storage import SessionMaker, create_tables, make_engine, make_sessions, purge_expired
-from .storage.models import OAuthToken
+from .storage.models import AiClientRow, OAuthToken
 from .web import mount_web
 
 PURGE_EVERY_S = 900
@@ -60,6 +62,11 @@ async def _reseal_tokens(sessions: SessionMaker, vault: TokenVault) -> None:
                 row.access_token, row.refresh_token = vault.reseal(row.access_token), vault.reseal(row.refresh_token)
             except HevyKeyLost:
                 log.warning("A stored Hevy connection cannot be opened with any SA_TOKEN_KEY; its user must reconnect")
+        for client in await db.scalars(select(AiClientRow).with_for_update()):
+            try:
+                client.doc = vault.reseal(client.doc)
+            except HevyKeyLost:
+                log.warning("A registered AI app cannot be opened with any SA_TOKEN_KEY; it must register again")
         await db.commit()
 
 
@@ -67,7 +74,8 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
     """`transport` replaces the network towards Hevy in tests."""
     settings = settings or get_settings()
     settings.check()
-    logging.getLogger("httpx").setLevel(logging.WARNING)
+    for chatty in ("httpx", "httpx2", "mcp"):       # they log addresses, which can carry codes and tokens
+        logging.getLogger(chatty).setLevel(logging.WARNING)
     logging.getLogger("uvicorn.access").addFilter(_strip_query)
     engine = make_engine(settings.database_url)
     sessions = make_sessions(engine)
@@ -84,7 +92,8 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
             await _reseal_tokens(sessions, TokenVault(settings))
         await asyncio.to_thread(delete_abandoned_uploads)
         purge = asyncio.create_task(_purge_forever(sessions))
-        yield
+        async with ai_apps:
+            yield
         purge.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await purge
@@ -94,14 +103,15 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
     docs = None if settings.is_production else "/api/docs"
     app = FastAPI(title="Second Attempt", lifespan=lifespan, docs_url=docs, redoc_url=None,
                   openapi_url=None if settings.is_production else "/api/openapi.json")
-    app.state.services = Services(settings, sessions, Signer(settings), client, oauth, HevySync(client, sessions))
+    services = Services(settings, sessions, Signer(settings), client, oauth, HevySync(client, sessions))
+    app.state.services = services
     app.add_middleware(BodyLimit, max_upload_mb=settings.max_upload_mb, admit=admit_large_body)
     app.add_middleware(GZipMiddleware, minimum_size=2000, compresslevel=5)     # level 9 costs 7 times the CPU for 1%
     app.add_middleware(ErrorBoundary)
     app.add_middleware(SecurityHeaders, https=settings.secure_cookies)
 
-    def answer(status: int, code: str, message: str) -> JSONResponse:
-        return JSONResponse(ApiError(code=code, message=message).model_dump(), status)
+    def answer(status: int, code: str, message: str, headers: Mapping[str, str] | None = None) -> JSONResponse:
+        return JSONResponse(ApiError(code=code, message=message).model_dump(), status, headers)
 
     @app.exception_handler(AppError)
     async def on_app_error(_: Request, error: AppError) -> JSONResponse:
@@ -112,7 +122,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
 
     @app.exception_handler(HTTPException)
     async def on_http_error(_: Request, error: HTTPException) -> JSONResponse:
-        return answer(error.status_code, f"http_{error.status_code}", str(error.detail))
+        return answer(error.status_code, f"http_{error.status_code}", str(error.detail), error.headers)
 
     @app.exception_handler(RequestValidationError)
     async def on_invalid(_: Request, error: RequestValidationError) -> JSONResponse:
@@ -126,6 +136,13 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
         async with sessions() as db:
             await db.execute(text("select 1"))
         return {"status": "ok"}
+
+    ai_apps = ai_oauth.mount(app, services, ai_server.build(services, ai_oauth.Provider(services)))
+
+    @app.get("/.well-known/{path:path}", include_in_schema=False)
+    async def no_such_metadata(path: str) -> None:
+        """AI apps try several addresses, and the web app's page would look like an answer to them."""
+        raise not_found("This address")
 
     app.include_router(api)
     mount_web(app, Path(settings.web_dist))

@@ -71,6 +71,23 @@ def _failed_shape(u: np.ndarray) -> np.ndarray:
     return np.sin(np.pi * np.clip(u, 0, 1) ** 0.6) ** 1.2
 
 
+def _cut_short(shape, seconds: float, rom: float, rise: float, fade: float = 0.35):
+    """A miss that is a full rep until just before it stops: (seconds it lasts, its shape, height reached in % of full).
+
+    The speed of the full rep is faded out over ``fade`` seconds, starting where that leaves exactly ``rise`` metres.
+    """
+    t = (np.arange(round(seconds * FINE_HZ)) + 0.5) / FINE_HZ
+    v = shape(t / seconds)
+    v = v * rom * FINE_HZ / v.sum()
+    out = 0.5 + 0.5 * np.cos(np.pi * np.linspace(0, 1, round(fade * FINE_HZ)))
+    starts = range(0, t.size - out.size, 5)
+    start = min(starts, key=lambda k: abs(v[:k].sum() + (v[k:k + out.size] * out).sum() - rise * FINE_HZ))
+    speed = np.concatenate([v[:start], v[start:start + out.size] * out])
+    share = np.linspace(0, 1, speed.size)
+    return speed.size / FINE_HZ, lambda u: np.interp(u, share, speed), lambda u: np.interp(
+        u, share, np.cumsum(speed) / speed.sum() * rise / rom)
+
+
 class _Builder:
     def __init__(self) -> None:
         self.v: list[np.ndarray] = []
@@ -82,7 +99,8 @@ class _Builder:
     def now(self) -> float:
         return self.n / FINE_HZ
 
-    def move(self, dy: float, seconds: float, shape=_bump, x_to: float | None = None, bulge: float = 0.0):
+    def move(self, dy: float, seconds: float, shape=_bump, x_to: float | None = None, bulge: float = 0.0,
+             along=lambda u: u):
         n = max(2, round(seconds * FINE_HZ))
         u = (np.arange(n) + 0.5) / n
         profile = shape(u)
@@ -90,7 +108,7 @@ class _Builder:
         self.v.append(profile * dy * FINE_HZ / profile.sum())
         target = self.last_x if x_to is None else x_to
         ease = u * u * (3 - 2 * u)
-        self.x.append(self.last_x + (target - self.last_x) * ease + bulge * np.sin(np.pi * u) ** 2)
+        self.x.append(self.last_x + (target - self.last_x) * ease + bulge * np.sin(np.pi * along(u)) ** 2)
         self.last_x = target
         self.n += n
         return start, self.now
@@ -117,6 +135,7 @@ def simulate_set(
     pause_s: float = 0.0,
     top_hold_s: float = 0.8,
     fail_fraction: float = 0.4,
+    sudden_miss: bool = False,
     walkout: bool = False,
     rerack: bool = False,
     drift_m: float = 0.03,
@@ -133,7 +152,8 @@ def simulate_set(
 ) -> tuple[TrackedSet, Truth]:
     """Simulate one set. ``scale_error`` is the relative error of the REPORTED scale (0.03 = 3 % too large).
 
-    ``gaps`` are (start_s, end_s) spans in which the bar is not seen.
+    ``gaps`` are (start_s, end_s) spans in which the bar is not seen. A ``sudden_miss`` has the speed and the path of a
+    full rep until just before it stops; otherwise a missed rep is slow from the start.
     """
     lift = Lift(lift)
     rng = np.random.default_rng(seed)
@@ -157,14 +177,16 @@ def simulate_set(
         ecc = None if deadlift else b.move(-rom, ECCENTRIC_S[lift])
         if pause_s and not deadlift:
             b.hold(pause_s)
+        full = lambda u: _concentric_shape(u, dip, dip_at, double_dip)  # noqa: E731
         if failed:
             rise = rom * fail_fraction
-            con = b.move(rise, rise / (0.5 * mean_v), shape=_failed_shape, bulge=bulge)
+            seconds, shape, along = _cut_short(full, rom / mean_v, rom, rise) if sudden_miss else (
+                rise / (0.5 * mean_v), _failed_shape, lambda u: u)
+            con = b.move(rise, seconds, shape=shape, bulge=bulge, along=along)
             b.hold(0.4)
             down = b.move(-rise, 0.6)
         else:
-            con = b.move(rom, rom / mean_v, shape=lambda u: _concentric_shape(u, dip, dip_at, double_dip),
-                         bulge=bulge)
+            con = b.move(rom, rom / mean_v, shape=full, bulge=bulge)
             b.hold(top_hold_s)
             down = b.move(-rom, ECCENTRIC_S[lift]) if deadlift else None
             if deadlift:

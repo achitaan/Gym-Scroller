@@ -94,6 +94,53 @@ def test_missed_opener_replans_without_lowering_the_bar():
     assert out.attempts == [] and out.p_bomb_out == 1 and out.expected_total_kg == 0
 
 
+def test_a_technical_miss_leaves_strength_alone_but_the_bar_does_not_go_down():
+    def req(**kw):
+        return plan(MeetRequest(lifts=[Lift.squat], overrides_kg={Lift.squat: [180]}, **kw), FULL)
+
+    fresh, missed = req(), {"missed_openers": {Lift.squat: 1}}
+    technical = req(**missed, miss_reasons={Lift.squat: "technical"})
+    heavy = req(**missed, miss_reasons={Lift.squat: "strength"})
+    assumed = req(**missed)
+    assert technical.attempts[0].weight_kg == heavy.attempts[0].weight_kg == 180
+    assert technical.attempts[0].p_make == pytest.approx(fresh.attempts[0].p_make)
+    assert technical.attempts[1].weight_kg > 180 and heavy.attempts[0].p_make < 0.6
+    assert heavy.attempts == assumed.attempts and heavy.p_bomb_out == assumed.p_bomb_out > technical.p_bomb_out
+    assert "strength is left as it was" in technical.assumptions[-1]
+    assert technical.assumptions[-1].endswith("the default is to repeat it.")
+    assert "You said" in heavy.assumptions[-1] and "We assume" in assumed.assumptions[-1]
+    # A reason without a miss, or for another lift, changes nothing.
+    assert req(miss_reasons={Lift.squat: "technical"}) == fresh
+    assert req(**missed, miss_reasons={Lift.bench: "technical"}) == assumed
+
+
+def test_what_follows_an_attempt_is_given_for_both_results():
+    fresh = plan(MeetRequest(lifts=[Lift.squat]), FULL)
+    opener, second, third = fresh.attempts
+    after_first, after_second = fresh.forks
+    assert (after_first.after, after_first.if_made.weight_kg, after_first.if_missed.weight_kg) == (
+        1, second.weight_kg, opener.weight_kg)
+    assert (after_second.if_made.weight_kg, after_second.if_missed.weight_kg) == (third.weight_kg, second.weight_kg)
+    assert after_second.if_made.p_make > third.p_make           # a good second is evidence
+    # The fork says the same as planning again once it has happened.
+    again = plan(MeetRequest(lifts=[Lift.squat], overrides_kg={Lift.squat: [opener.weight_kg]},
+                             missed_openers={Lift.squat: 1}), FULL)
+    assert again.attempts[0].p_make == pytest.approx(after_first.if_missed.p_make)
+    fork = again.forks[0]
+    assert fork.after == 2 and fork.if_missed.weight_kg == opener.weight_kg < fork.if_made.weight_kg
+    assert fork.if_missed.p_make < again.attempts[0].p_make
+    assert plan(MeetRequest(lifts=[Lift.squat], missed_openers={Lift.squat: 2}), FULL).forks == []
+
+
+@pytest.mark.parametrize("opener", [20, 400])
+def test_a_result_nobody_would_expect_still_gives_numbers(opener):
+    for misses in (0, 1, 2):
+        result = plan(MeetRequest(lifts=[Lift.squat], overrides_kg={Lift.squat: [opener]},
+                                  missed_openers={Lift.squat: misses}), FULL)
+        numbers = [a.p_make for a in result.attempts] + [f.if_made.p_make + f.if_missed.p_make for f in result.forks]
+        assert all(math.isfinite(p) for p in numbers) and len(result.attempts) == 3 - misses
+
+
 def test_bombing_one_lift_zeroes_the_whole_total():
     result = plan(MeetRequest(overrides_kg={Lift.bench: [400]}), FULL)
     assert result.p_bomb_out == 1 and result.total_p90_kg == 0

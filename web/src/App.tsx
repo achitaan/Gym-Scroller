@@ -3,6 +3,8 @@ import { api, ApiError, UNAUTHORIZED_EVENT } from "@/api/client";
 import { forgetAll } from "@/api/resource";
 import type { Lift, Session } from "@/contracts";
 import { AccountScreen } from "@/screens/Account";
+import { CoachScreen } from "@/screens/Coach";
+import { ConnectAiScreen } from "@/screens/ConnectAi";
 import { LiftScreen } from "@/screens/Lift";
 import { PlatformScreen } from "@/screens/Platform";
 import { PrivacyScreen, TermsScreen } from "@/screens/Legal";
@@ -18,11 +20,13 @@ import { LIFT_NAME, LIFTS } from "@/ui/words";
 
 const FilmScreen = lazy(() => import("@/screens/film").then((m) => ({ default: m.FilmScreen })));
 const AnalysisScreen = lazy(() => import("@/screens/film").then((m) => ({ default: m.AnalysisScreen })));
+const CallsScreen = lazy(() => import("@/screens/calls/CallsScreen"));
 
 const NAV: { href: string; label: string; icon: IconName; owns: string[] }[] = [
-  { href: "/", label: "Today", icon: "today", owns: ["/lift"] },
+  { href: "/", label: "Today", icon: "today", owns: ["/lift", "/calls"] },
   { href: "/film", label: "Film", icon: "film", owns: ["/film"] },
   { href: "/tests", label: "Tests", icon: "tests", owns: ["/tests"] },
+  { href: "/coach", label: "Coach", icon: "coach", owns: ["/coach"] },
   { href: "/platform", label: "Platform", icon: "platform", owns: ["/platform"] },
 ];
 
@@ -31,12 +35,17 @@ function decode(part: string): string {
   try { return decodeURIComponent(part); } catch { return part; }
 }
 
+/** An AI app sends the lifter here to ask for access. It works before sign-in, and returns here after signing in with Hevy. */
+const CONSENT = "/connect-ai";
+
 function route(path: string): { title: string; view: ReactNode } {
   const [head = "", arg] = path.split("/").filter(Boolean).map(decode);
   if (!head) return { title: "Today", view: <TodayScreen /> };
   if (head === "film") return arg ? { title: "Filmed set", view: <AnalysisScreen id={arg} /> } : { title: "Film", view: <FilmScreen /> };
   if (head === "lift" && LIFTS.includes(arg as Lift)) return { title: LIFT_NAME[arg as Lift], view: <LiftScreen lift={arg as Lift} /> };
+  if (head === "calls") return { title: "Calls", view: <CallsScreen /> };
   if (head === "tests") return arg ? { title: "Test", view: <ExperimentScreen id={arg} /> } : { title: "Tests", view: <TestsScreen /> };
+  if (head === "coach") return { title: "Coach", view: <CoachScreen /> };
   if (head === "platform") return { title: "Platform", view: <PlatformScreen /> };
   if (head === "account") return { title: "Account", view: <AccountScreen /> };
   if (head === "sync") return { title: "Reading your log", view: <SyncScreen /> };
@@ -68,7 +77,7 @@ function Shell() {
   }, [setSession]);
 
   useEffect(() => {
-    if (new URLSearchParams(location.search).get("connected") === "1") navigate("/sync", { replace: true });
+    if (location.pathname !== CONSENT && new URLSearchParams(location.search).get("connected") === "1") navigate("/sync", { replace: true });
     void refresh();
     const onUnauthorized = () => {
       forgetAll();
@@ -80,9 +89,11 @@ function Shell() {
   }, [refresh]);
 
   const legal = path === "/privacy" || path === "/terms";
+  const consent = path === CONSENT;
   const signedIn = !!session?.authenticated;
+  const tabs = signedIn && !consent;
   const current = route(path);
-  const title = path === "/privacy" ? "Privacy" : path === "/terms" ? "Terms" : signedIn ? current.title : null;
+  const title = path === "/privacy" ? "Privacy" : path === "/terms" ? "Terms" : consent ? "Connect an AI app" : signedIn ? current.title : null;
   useEffect(() => {
     document.title = title ? `${title} · Second Attempt` : "Second Attempt";
   }, [title]);
@@ -95,16 +106,17 @@ function Shell() {
     body = error ? (
       <Page><Notice tone="error" title="Second Attempt could not start" actions={<Button size="sm" onClick={() => void refresh()}>Try again</Button>}>{error.message}</Notice></Page>
     ) : <div className="boot"><Spinner label="Opening" /></div>;
-  } else if (!signedIn) body = <WelcomeScreen expired={expired} />;
+  } else if (consent) body = <ConnectAiScreen />;
+  else if (!signedIn) body = <WelcomeScreen expired={expired} />;
   else body = current.view;
 
   return (
     <SessionContext.Provider value={context}>
       <a className="skip" href="#main">Skip to content</a>
-      <div className={signedIn ? "shell with-nav" : "shell"}>
+      <div className={tabs ? "shell with-nav" : "shell"}>
         <header className="topbar">
           <Link href="/" className="brand"><Mark /><span>Second Attempt</span></Link>
-          {signedIn && (
+          {tabs && (
             <nav className="nav" aria-label="Main">
               {NAV.map((n) => {
                 const active = path === n.href || n.owns.some((p) => path === p || path.startsWith(`${p}/`));
@@ -114,7 +126,7 @@ function Shell() {
           )}
           <div className="topbar-end">
             {signedIn && session?.is_demo && <Chip title="Every workout and video measurement on this account was generated by a program">Synthetic data</Chip>}
-            {signedIn && <Link href="/account" className="icon-btn" aria-label="Account" title="Account" aria-current={path === "/account" ? "page" : undefined}><Icon name="account" /></Link>}
+            {tabs && <Link href="/account" className="icon-btn" aria-label="Account" title="Account" aria-current={path === "/account" ? "page" : undefined}><Icon name="account" /></Link>}
           </div>
         </header>
         <main id="main" tabIndex={-1}>

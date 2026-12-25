@@ -1,15 +1,20 @@
 """What a stranger, or one free demo account, can and cannot make this server do."""
 import asyncio
+import json
 import logging
 import os
+import subprocess
 import tempfile
+from pathlib import Path
 
 import pytest
+import uvicorn
 from starlette.requests import HTTPConnection
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from second_attempt.routes import training
 from second_attempt.routes.analyses import UPLOAD_PREFIX, delete_abandoned_uploads
-from second_attempt.security import JSON_BODY_LIMIT, Quota, client_address
+from second_attempt.security import JSON_BODY_LIMIT, BodyLimit, Quota, client_address
 
 from ..platform.conftest import make_settings, running
 
@@ -28,6 +33,66 @@ def test_client_address_ignores_what_the_client_sent():
     assert client_address(connection("198.51.100.7"), 1) == "198.51.100.7"
     one, two = (client_address(connection("x", f"2001:db8:1:2::{end}"), 1) for end in ("1", "ffff"))
     assert one == two != client_address(connection("x", "2001:db8:1:3::1"), 1)
+    mapped = [client_address(connection(f"::ffff:198.51.100.{n}"), 0) for n in (7, 8)]      # listening on both kinds
+    assert mapped == ["198.51.100.7", "198.51.100.8"]
+
+
+@pytest.mark.parametrize(("proxies", "sent", "address"), [
+    ("0", ["203.0.113.9"], "198.51.100.7"),                     # a made-up header, straight from the client
+    ("1", ["203.0.113.9, 192.0.2.4"], "192.0.2.4"), (None, ["203.0.113.9, 192.0.2.4"], "192.0.2.4"),
+    ("2", ["203.0.113.9, 192.0.2.4", "10.0.0.1"], "192.0.2.4"), ("1", [], "198.51.100.7")])
+def test_the_image_takes_the_address_from_whoever_can_be_trusted(tmp_path, proxies, sent, address):
+    """Runs the start command of the image with programs that only say how they were called."""
+    script = json.loads((Path(__file__).parents[3] / "Dockerfile").read_text().rpartition("CMD ")[2])[2]
+    for program in ("python", "alembic", "uvicorn"):
+        (tmp_path / program).write_text('#!/bin/sh\n[ "${0##*/}" != uvicorn ] || printf "%s\\n" "$@"\n')
+        (tmp_path / program).chmod(0o755)
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "PORT": "8000", **({"SA_TRUSTED_PROXIES": proxies} if proxies else {})}
+    started = subprocess.run(["/bin/sh", "-c", script], env=env, capture_output=True, text=True, check=True)
+    flags = uvicorn.main.make_context("uvicorn", started.stdout.splitlines()).params
+    assert flags["app"] == "second_attempt.main:app" and flags["port"] == 8000
+    seen = []
+
+    async def app(scope, receive, send):
+        seen.append(client_address(HTTPConnection(scope), int(proxies or 1)))
+    if flags["proxy_headers"]:
+        app = ProxyHeadersMiddleware(app, flags["forwarded_allow_ips"])
+    asyncio.run(app(connection("198.51.100.7", *sent).scope, None, None))
+    assert seen == [address]
+
+
+async def test_a_body_may_be_slow_but_not_endless(harness, monkeypatch):
+    monkeypatch.setattr("second_attempt.security.BODY_GRACE_S", 0.2)
+    monkeypatch.setattr("second_attempt.security.BODY_MIN_SPEED", 1000)
+
+    async def body(size: int, pause: float = 0.05):
+        for _ in range(10):
+            yield b" " * size
+            await asyncio.sleep(pause)
+    browser = harness.browser()
+    phone = await browser.post("/api/meet/plan", content=body(100))
+    assert phone.status_code != 408                                     # half a second, but at a useful speed
+    trickle = await browser.post("/api/meet/plan", content=body(1))
+    assert trickle.status_code == 408 and trickle.headers["connection"] == "close"
+    monkeypatch.setattr("second_attempt.security.BODY_PAUSE_S", 0.1)
+    assert (await browser.post("/api/meet/plan", content=body(1000, pause=0.3))).status_code == 408
+
+
+async def test_waiting_for_the_client_to_leave_is_not_a_slow_body(monkeypatch):
+    monkeypatch.setattr("second_attempt.security.BODY_PAUSE_S", 0.05)
+    left = [{"type": "http.request", "body": b"x", "more_body": False}]
+    got = []
+
+    async def receive():
+        if left:
+            return left.pop()
+        await asyncio.sleep(0.2)
+        return {"type": "http.disconnect"}
+
+    async def app(scope, receive, send):
+        got.extend([await receive(), await receive()])
+    await BodyLimit(app, 200, None)({"type": "http", "method": "POST", "path": "/x", "headers": []}, receive, None)
+    assert got[1] == {"type": "http.disconnect"}
 
 
 async def test_spoofed_addresses_share_one_demo_quota(harness):

@@ -4,12 +4,14 @@ import numpy as np
 import pytest
 
 from second_attempt.contracts import (
+    ExerciseTemplate,
     ExperimentStatus,
     ExperimentVerdict,
     FailurePattern,
     Lift,
     LoggedExercise,
     LoggedSet,
+    Measure,
     TrendVerdict,
     UnitSystem,
 )
@@ -187,3 +189,96 @@ def test_pound_lifters_get_a_weight_they_can_load():
                  units=UnitSystem.imperial)
     pounds = exp.changes[0].sets[0].weight_kg / 0.45359237
     assert pounds == pytest.approx(round(pounds / 5) * 5) and pounds == pytest.approx(0.75 * 180 / 0.45359237, abs=8)
+
+
+# ---------- what a test says ----------
+def slowed_at(pattern, height, lift=Lift.squat):
+    a = analysis(pattern, lift=lift)
+    return a.model_copy(update={"reps": [a.reps[0].model_copy(update={
+        "sticking_height": Measure(value=height, unit="%")})]})
+
+
+def barbell(id, title):
+    return ExerciseTemplate(id=id, title=title, type="weight_reps", equipment="barbell")
+
+
+ALL = [barbell(*row) for row in (
+    ("s", "Squat"), ("s1", "Pause Squat"), ("s2", "Front Squat"), ("s3", "Box Squat"),
+    ("b", "Bench Press"), ("b1", "Pause Bench Press"), ("b2", "Bench Press - Close Grip"), ("b3", "Spoto Bench Press"),
+    ("d", "Deadlift"), ("d1", "Pause Deadlift"), ("d2", "Deficit Deadlift"), ("d3", "Romanian Deadlift"))]
+FILMED = [p for p in FailurePattern if p is not FailurePattern.inconclusive]
+PLACES = ("at the bottom", "on your chest", "just off the floor", "of the way up", "halfway up", "before lockout",
+          "the top")
+
+
+@pytest.mark.parametrize("lift", Lift)
+@pytest.mark.parametrize("pattern", FILMED)
+@pytest.mark.parametrize("height", [8, 24, 39, 52, 88])
+def test_reason_and_instruction_name_the_same_position(lift, pattern, height):
+    for templates in (ALL, [t for t in ALL if "Pause" not in t.title], []):
+        exp = design(slowed_at(pattern, height, lift), None, templates, at(START), "e")
+        if exp is None:                         # nothing measured to test it with
+            continue
+        reason, how = exp.hypothesis, exp.intervention.instruction
+        assert "presss" not in exp.question and "  " not in reason + how
+        if "paused" in exp.intervention.label.lower():
+            told = [p for p in PLACES if p in how]
+            assert len(told) == 1 and (told[0] in reason or "slow part" in reason)
+            assert all(told[0] in c.note for c in exp.changes)          # what the lifter reads in Hevy at the gym
+
+
+def test_a_measured_sticking_point_says_where_to_pause():
+    exp = design(slowed_at(FailurePattern.grind_sticking, 39.4), None, TEMPLATES, at(START), "e")
+    assert "stop for one second about a third of the way up, where the bar slowed" in exp.intervention.instruction
+    assert "Set the safety bars first." in exp.intervention.instruction
+    low = design(slowed_at(FailurePattern.grind_sticking, 9), None, TEMPLATES, at(START), "e").intervention.instruction
+    unknown = design(analysis(FailurePattern.grind_sticking), None, TEMPLATES, at(START), "e")
+    assert "at the bottom" in low and "at the bottom" in unknown.intervention.instruction
+    assert "where the bar slowed" not in unknown.hypothesis + unknown.intervention.instruction
+
+
+@pytest.mark.parametrize(("lift", "height", "title"), [
+    (Lift.deadlift, 10, "Deficit Deadlift"), (Lift.deadlift, 50, "Romanian Deadlift"),
+    (Lift.bench, 5, "Spoto Bench Press"), (Lift.bench, 45, "Bench Press - Close Grip")])
+def test_an_alternative_exercise_has_to_train_the_part_that_was_slow(lift, height, title):
+    options = [t for t in ALL if "Pause" not in t.title]
+    exp = design(slowed_at(FailurePattern.grind_sticking, height, lift), None, options, at(START), "e")
+    assert [c.title for c in exp.changes] == [title]
+
+
+def test_a_test_of_the_max_never_claims_to_show_the_cause():
+    log = simulate(lambda d: 180, twice_weekly(8))
+    filmed = design_from(log)
+    assert filmed.metric == "e1rm" and "not that this reading of the video was right" in filmed.hypothesis
+    stall = design(None, progress_of(simulate(lambda d: 180, twice_weekly(10), noise=0.01, seed=1)), TEMPLATES,
+                   at(START + timedelta(days=70)), "e")
+    assert "video" not in stall.hypothesis
+
+
+@pytest.mark.parametrize(("days", "text"), [
+    (range(0, 84, 7), "About 6 weeks at your logged pace of one squat session a week."),
+    (twice_weekly(8), "About 3 weeks at your logged pace of 2 squat sessions a week."),
+    (range(0, 140, 14), "About 12 weeks at your logged pace of one squat session every two weeks.")])
+def test_the_length_of_a_test_follows_the_logged_pace(days, text):
+    assert design_from(simulate(lambda d: 180, days)).takes == text
+
+
+def test_the_length_counts_the_baseline_that_still_has_to_be_filmed():
+    few = progress_of(simulate(lambda d: 180, [0, 3, 7, 10]))             # too short for a baseline from the log
+    exp = design(analysis(FailurePattern.grind_sticking), few, TEMPLATES, at(START + timedelta(days=10)), "e")
+    assert exp.metric == "sticking_velocity"
+    assert exp.takes.startswith("About 4 weeks")
+    assert "4 more filmed sessions before the change and 6 with it" in exp.takes
+    assert design(analysis(FailurePattern.grind_sticking), None, TEMPLATES, at(START), "e").takes is None
+
+
+def test_a_result_counts_the_sessions_it_shows():
+    log = simulate(lambda d: 180, twice_weekly(8))
+    exp = design_from(log)
+    assert not any(ch.isdigit() for ch in exp.baseline.instruction)       # sessions join until the change begins
+    later = simulate(lambda d: 181, twice_weekly(3, start=56))
+    exp = observe(exp.model_copy(update={"changes": [], "status": ExperimentStatus.running,
+                                         "started_on": log[-1].start_time.date()}), log + later, [], TEMPLATES)
+    result = conclude(exp)
+    assert f"{result.n_intervention} test sessions with {result.n_baseline} baseline sessions" in result.explanation
+    assert "90% range" in result.explanation and "so far" not in result.explanation

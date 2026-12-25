@@ -7,7 +7,8 @@ import { type Miss, ProgressChart } from "@/ui/charts/ProgressChart";
 import { longDate, shortDate } from "@/ui/dates";
 import { Light } from "@/ui/Plates";
 import { TrendGlyph } from "@/ui/TrendGlyph";
-import { LIFT_NAME, trendLabel } from "@/ui/words";
+import { LIFT_NAME, PLUS_MINUS, trendLabel } from "@/ui/words";
+import { CallThisLift } from "./calls/Teaser";
 import { Loaded } from "./shared";
 
 /** Same rule the server counts misses with: marked as failure in Hevy, or a loaded set with zero reps. */
@@ -58,11 +59,15 @@ function Detail({ p }: { p: LiftProgress }) {
   const filmed = analyses.data?.filter((a) => a.lift === p.lift) ?? [];
   return (
     <div className="lift-detail">
-      <dl className="readout readout-3">
-        <div><dt>Estimated max</dt><dd className="big"><MeasureText measure={p.current_e1rm} /></dd></div>
-        <div><dt>Change per week</dt><dd className="big"><MeasureText measure={p.slope_kg_per_week} signed note={false} /></dd></div>
-        <div><dt><span className="trend"><TrendGlyph verdict={p.verdict} />{trendLabel(p)}</span></dt><dd className="muted small">{p.verdict_reason}</dd></div>
-      </dl>
+      <div className="stack">
+        <dl className="readout readout-3">
+          <div><dt>Estimated max</dt><dd className="big"><MeasureText measure={p.current_e1rm} /></dd></div>
+          <div><dt>Change per week</dt><dd className="big"><MeasureText measure={p.slope_kg_per_week} signed note={false} /></dd></div>
+          <div><dt><span className="trend"><TrendGlyph verdict={p.verdict} />{trendLabel(p)}</span></dt><dd className="muted small">{p.verdict_reason}</dd></div>
+        </dl>
+        <p className="quiet">{PLUS_MINUS}</p>
+      </div>
+      <CallThisLift lift={p.lift} />
       <ProgressChart progress={p} misses={misses} />
       <div className="lift-cols">
         <section aria-labelledby="sets-h">

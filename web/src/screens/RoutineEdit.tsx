@@ -4,6 +4,7 @@ import { invalidate, useAction, useResource } from "@/api/resource";
 import type { Experiment, RoutineProposal } from "@/contracts";
 import { Button, Notice, Sheet, useToast, useUnits } from "@/ui";
 import { plural } from "@/ui/words";
+import { Suggested } from "./coach/Words";
 import { diffRoutine } from "./diff";
 import { Loaded } from "./shared";
 
@@ -77,7 +78,9 @@ export function ProposalReview({ proposal, onDone, onRefresh }: { proposal: Rout
   return (
     <div className="proposal">
       <h3 ref={heading} tabIndex={-1}>{proposal.routine_title}</h3>
-      <p className="muted small">{proposal.reason}</p>
+      {proposal.suggested_by
+        ? <Suggested by={proposal.suggested_by} reason={proposal.reason} />
+        : <p className="muted small">{proposal.reason}</p>}
       <div className="diff" role="group" aria-label="Changes to the routine">
         {blocks.length === 0 && <p className="muted">This edit leaves the routine as it is.</p>}
         {blocks.map((b, i) => (
@@ -95,11 +98,14 @@ export function ProposalReview({ proposal, onDone, onRefresh }: { proposal: Rout
         {unchanged > 0 && <p className="quiet">{plural(unchanged, "other exercise")} not touched.</p>}
       </div>
       {(proposal.changes ?? []).length > 0 && (
-        <details className="why"><summary><span>Reason for each edit</span></summary><ul className="bullets">{proposal.changes.map((c, i) => <li key={i}>{c.rationale}</li>)}</ul></details>
+        <details className="why">
+          <summary><span>{proposal.suggested_by ? `What ${proposal.suggested_by} says about each edit` : "Reason for each edit"}</span></summary>
+          <ul className={proposal.suggested_by ? "bullets by" : "bullets"}>{proposal.changes.map((c, i) => <li key={i}>{c.rationale}</li>)}</ul>
+        </details>
       )}
       {stale ? (
         <Notice tone="warn" title="This routine changed in Hevy" actions={onRefresh && <Button size="sm" onClick={() => { setStale(false); onRefresh(); }}>Work out the change again</Button>}>
-          It was edited after this change was prepared, so nothing was written. {onRefresh ? "" : "Open the test and put it in your routine again to see an up to date edit."}
+          It was edited after this change was prepared, so nothing was written. {onRefresh ? "" : proposal.suggested_by ? "Ask for the edit again to see an up to date one." : "Open the test and put it in your routine again to see an up to date edit."}
         </Notice>
       ) : (
         <div className="decide">

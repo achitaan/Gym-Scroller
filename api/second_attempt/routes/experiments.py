@@ -11,6 +11,7 @@ from ..errors import AppError, not_found
 from ..intelligence import experiments
 from ..storage import Repo
 from .deps import Context, Ctx
+from .limits import ExperimentIn, room_for_test
 
 router = APIRouter()
 ACTIVE = {ExperimentStatus.running, ExperimentStatus.ready_to_read}
@@ -55,8 +56,18 @@ async def list_all(ctx: Ctx) -> list[Experiment]:
 
 
 @router.post("/experiments")
-async def create(draft: Experiment, ctx: Ctx) -> Experiment:
-    """Only baseline sessions we can trace to the user's own data are kept; observe() then re-reads their values."""
+async def create(draft: ExperimentIn, ctx: Ctx) -> Experiment:
+    async with ctx.services.write_locks(ctx.user.id):
+        return await store_draft(draft, ctx)
+
+
+async def store_draft(draft: Experiment, ctx: Context, suggested_by: str | None = None) -> Experiment:
+    """Only baseline sessions we can trace to the user's own data are kept; observe() then re-reads their values.
+
+    Nobody but an AI app's own tool names an app or its reason, so what a browser sends for either is dropped.
+    Needs the user's write lock, or two at once could both take the last place.
+    """
+    await room_for_test(ctx.repo)
     if draft.source_analysis_id and await ctx.repo.analysis(draft.source_analysis_id) is None:
         raise not_found("The analysis behind this experiment")
     known = {f"workout:{w.id}" for w in await ctx.repo.workouts()}
@@ -64,7 +75,8 @@ async def create(draft: Experiment, ctx: Ctx) -> Experiment:
     baseline = [o for o in draft.observations if o.arm == "baseline" and o.source_ref in known]
     return await _save(draft.model_copy(update={
         "id": str(uuid.uuid4()), "created_at": datetime.now(UTC), "status": ExperimentStatus.proposed,
-        "started_on": None, "observations": baseline, "result": None, "is_demo": ctx.user.is_demo}), ctx)
+        "started_on": None, "observations": baseline, "result": None, "is_demo": ctx.user.is_demo,
+        "suggested_by": suggested_by, "suggested_reason": draft.suggested_reason if suggested_by else None}), ctx)
 
 
 @router.post("/experiments/{experiment_id}/start")

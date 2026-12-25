@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
 import { api } from "@/api/client";
 import { invalidate, useAction, useResource } from "@/api/resource";
-import type { CoachBrief, LiftProgress, Recommendation, Session, Workout } from "@/contracts";
+import type { CoachBrief, CoachNote, LiftProgress, Recommendation, Session, Workout } from "@/contracts";
 import { Button, ButtonLink, Icon, Link, navigate, Notice, Page, useToast, useUnits } from "@/ui";
 import { ago, shortDate } from "@/ui/dates";
 import { useSession } from "@/ui/session";
 import { LIFT_NAME, plural, trendLabel } from "@/ui/words";
 import { Sparkline } from "@/ui/charts/ProgressChart";
 import { TrendGlyph } from "@/ui/TrendGlyph";
+import { CallTeaser } from "./calls/Teaser";
+import { isUnseen, newestFirst, notesSeen, suggestedEdits, suggestedTests } from "./coach/prompts";
+import { inPlainText } from "./coach/noteText";
 import { mostLogged, type TopSet } from "./mostLogged";
 import { EvidenceList, Limits, Loaded } from "./shared";
 
@@ -84,7 +87,7 @@ export function SyncButton() {
 
 function Brief({ brief }: { brief: CoachBrief }) {
   const [first, ...rest] = [...brief.recommendations].sort((a, b) => a.priority - b.priority);
-  if (!first) return <><h1>{brief.headline}</h1><p className="lede">Nothing in your recent log calls for a change. Film your next heavy set to look closer.</p><p style={{ marginTop: 24 }}><ButtonLink href="/film">Film a set</ButtonLink></p></>;
+  if (!first) return <><h1>{brief.headline}</h1><p className="lede">Nothing in your recent log calls for a change. Film your next heavy set to look closer.</p><p style={{ marginTop: 24 }}><ButtonLink href="/film">Film a set</ButtonLink></p><CallTeaser /><YourAi /></>;
   return (
     <>
       <p className="headline">{brief.headline}</p>
@@ -92,6 +95,8 @@ function Brief({ brief }: { brief: CoachBrief }) {
       <p className="lede">{first.body}</p>
       <div className="row" style={{ marginTop: 24 }}><RecAction rec={first} /></div>
       <Why rec={first} />
+      <CallTeaser />
+      <YourAi />
       {rest.length > 0 && (
         <div className="then">
           <h2>After that</h2>
@@ -111,6 +116,26 @@ function Brief({ brief }: { brief: CoachBrief }) {
   );
 }
 
+/** Leads to Coach: a decision first, then a new note. One quiet line while nothing is connected, and nothing when there is no news. */
+function YourAi() {
+  const ai = useResource("ai", api.ai).data;
+  if (!ai) return null;
+  if (!ai.connections.length && !ai.notes.length) return <p className="quiet your-ai">Ask your own Claude or ChatGPT about your sets. <Link href="/coach">See how</Link></p>;
+  return <News notes={ai.notes} />;
+}
+
+function News({ notes }: { notes: CoachNote[] }) {
+  const edits = suggestedEdits(useResource("proposals", api.proposals).data ?? []);
+  const tests = suggestedTests(useResource("experiments", api.experiments).data ?? []);
+  const waiting = [...edits, ...tests];
+  const { measure } = useUnits();
+  const note = newestFirst(notes)[0];
+  const text = waiting.length === 1 ? `${waiting[0]!.suggested_by} suggested ${edits.length ? "a routine edit" : "a test"}. You decide.`
+    : waiting.length ? `${waiting.length} suggestions wait for your decision.`
+      : note && isUnseen(notes, notesSeen()) ? `New note from ${note.author}: ${inPlainText(note.title, note.evidence, measure)}` : null;
+  return text && <p className="your-ai"><Link href="/coach"><span>{text}</span><Icon name="next" width={18} height={18} /></Link></p>;
+}
+
 const SUPPORT = (c: number) => (c >= 0.7 ? "Strong support in your data" : c >= 0.4 ? "Moderate support in your data" : "Weak support in your data");
 
 function Why({ rec }: { rec: Recommendation }) {
@@ -127,7 +152,9 @@ function RecAction({ rec, quiet }: { rec: Recommendation; quiet?: boolean }) {
   const toast = useToast();
   const save = useAction(async () => {
     const draft = rec.experiment!;
-    const e = await api.saveExperiment(draft);
+    // An AI app may have passed on this very test. Then open that one instead of keeping it twice.
+    const same = suggestedTests(await api.experiments()).find((e) => e.source_analysis_id === draft.source_analysis_id && e.question === draft.question);
+    const e = same ?? await api.saveExperiment(draft);
     invalidate("experiments", "coach");
     navigate(`/tests/${encodeURIComponent(e.id)}`);
   });

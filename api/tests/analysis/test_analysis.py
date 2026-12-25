@@ -393,6 +393,70 @@ def test_likelihoods_are_shares_and_evidence_is_present(lift):
     assert [h.likelihood for h in hypotheses] == sorted((h.likelihood for h in hypotheses), reverse=True)
 
 
+def against(analysis, pattern):
+    return " ".join(e.text for h in analysis.failure.hypotheses if h.pattern == pattern for e in h.counter_evidence)
+
+
+def test_demo_set_says_what_speaks_against_its_leading_explanation():
+    result = analyse(demo_set())
+    texts = against(result, FailurePattern.grind_sticking)
+    assert ranking(result)[0] == FailurePattern.grind_sticking
+    assert "Rep 4 was already slower than rep 1 at 3% of the way up, long before the sticking point." in texts
+    assert "Rep 1 was slowest at the same height and still passed, at 0.42 m/s." in texts
+    assert "0.45, 0.39, 0.34 m/s" in texts
+    assert "speaks against the leading explanation" in next(
+        h for h in result.failure.hypotheses if h.pattern == FailurePattern.inconclusive).evidence[0].text
+    for h in result.failure.hypotheses:
+        assert not {e.text for e in h.evidence} & {e.text for e in h.counter_evidence}
+
+
+def test_a_miss_that_keeps_pace_until_it_stops_speaks_for_a_position_and_against_fatigue():
+    sudden = analyse(simulate_set("squat", 4, fail_last=True, sudden_miss=True, velocities=[0.45, 0.4, 0.37, 0.45],
+                                  dip=0.6, fail_fraction=0.5, noise_px=0.5)[0])
+    slow = analyse(simulate_set("squat", 4, fail_last=True, velocity_decay=0.12, fail_fraction=0.5, noise_px=0.5)[0])
+    assert "already slower" not in against(sudden, FailurePattern.grind_sticking)
+    assert "was not clearly slower than rep 1 until" in against(sudden, FailurePattern.fatigue_decay)
+    assert "already slower" in against(slow, FailurePattern.grind_sticking)
+    assert against(slow, FailurePattern.fatigue_decay) == ""
+
+    def support(analysis, pattern):
+        return next(h.likelihood for h in analysis.failure.hypotheses if h.pattern == pattern)
+
+    assert support(sudden, FailurePattern.grind_sticking) > support(slow, FailurePattern.grind_sticking)
+
+
+def test_a_slow_start_is_not_held_against_a_sticking_point_right_out_of_the_bottom():
+    low = analyse(simulate_set("squat", 3, fail_last=True, fail_fraction=0.15, noise_px=0.5)[0])
+    assert low.reps[-1].sticking_height.value < 20
+    assert "already slower" not in against(low, FailurePattern.grind_sticking)
+
+
+def test_a_bar_path_that_changed_after_the_slowdown_is_not_blamed_first():
+    drifting = dict(dip=0.2, velocities=[0.45, 0.44, 0.43], drift_m=0.0, drift_growth_m=0.02, noise_px=0.5)
+    late = analyse(simulate_set("squat", 3, **drifting, fail_last=True)[0])
+    assert "The slowdown came first." in against(late, FailurePattern.bar_drift)
+    assert "back within 1.5 cm" in against(late, FailurePattern.bar_drift)
+    stayed = analyse(simulate_set("squat", 3, **drifting, fail_last=True, sudden_miss=True)[0])
+    assert "back within" not in against(stayed, FailurePattern.bar_drift)
+
+
+def test_reps_made_at_this_load_speak_against_the_load():
+    logged = SimilarSet(workout_id="w9", workout_title="Bench", day=date(2026, 12, 1), exercise_title="Bench Press",
+                        set=LoggedSet(index=0, weight_kg=90, reps=3), similarity=0.9, why="close load")
+    fourth = analyse(simulate_set("bench", 4, fail_last=True)[0], load=100.0, history=[logged])
+    assert "You made 3 reps with this load before the miss" in against(fourth, FailurePattern.load_jump)
+    first = analyse(simulate_set("bench", 1, fail_last=True)[0], load=100.0, history=[logged])
+    assert against(first, FailurePattern.load_jump) == ""
+
+
+def test_a_reference_from_another_day_is_no_counter_evidence():
+    """It may have been lighter, and a heavier bar is slower from the start whatever stopped it."""
+    reference = analyse(simulate_set("squat", 2, velocities=[0.6, 0.6])[0], load=80.0)
+    lone = analyse(simulate_set("squat", 1, fail_last=False, velocities=[0.25], dip=0.8)[0], reference=reference)
+    assert lone.comparison.diverges_at.value < 10
+    assert "already slower" not in against(lone, FailurePattern.grind_sticking)
+
+
 # ---------- quality ----------
 def codes(analysis):
     return {i.code for i in analysis.issues}

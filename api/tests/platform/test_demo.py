@@ -45,6 +45,15 @@ async def test_demo_is_complete_and_never_touches_the_network(harness):
     assert (await get("/api/similar?lift=squat&load_kg=162.5&reps=2")).json()[0]["set"]["type"] == "failure"
     plan = MeetPlan.model_validate((await browser.post("/api/meet/plan", json={"sex": "male"})).json())
     assert len(plan.attempts) == 9 and plan.missing_lifts == [] and plan.dots_p50
+    assert {(f.lift, f.after) for f in plan.forks} == {(lift, n) for lift in progress for n in (1, 2)}
+    missed = {"lifts": ["squat"], "overrides_kg": {"squat": [150]}, "missed_openers": {"squat": 1}}
+    chance = {}
+    for reason in ("strength", "technical"):
+        answer = await browser.post("/api/meet/plan", json=missed | {"miss_reasons": {"squat": reason}})
+        chance[reason] = answer.json()["attempts"][0]["p_make"]
+    assert chance["technical"] > chance["strength"] + 0.2
+    wrong = await browser.post("/api/meet/plan", json=missed | {"miss_reasons": {"squat": "bad luck"}})
+    assert wrong.status_code == 422
     assert (await browser.post("/api/sync")).json()["workouts"] == lifter.WEEKS * 3
 
     [past] = [Experiment.model_validate(e) for e in (await get("/api/experiments")).json()]

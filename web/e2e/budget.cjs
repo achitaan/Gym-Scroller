@@ -23,6 +23,7 @@ const SCREENS = [
   { name: "film", path: "/film", budget: 330, shows: /film|choose/i },
   { name: "finding", path: "/film/demo-analysis", budget: 335, shows: /failed at about/i },
   { name: "tests", path: "/tests", budget: 225, shows: /test/i },
+  { name: "coach", path: "/coach", budget: 225, shows: "What each app gets" },
   { name: "platform", path: "/platform", budget: 225, shows: "Opener" },
 ];
 // Up to tens of megabytes. They may only load once someone has chosen a video or opened a 3D view.

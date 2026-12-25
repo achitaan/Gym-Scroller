@@ -65,6 +65,12 @@ export interface Contracts {
   Basis?: Basis;
   BodyWeight?: BodyWeight;
   Calibration?: Calibration;
+  Call?: Call;
+  CallBoard?: CallBoard;
+  CallDuel?: CallDuel;
+  CallGuess?: CallGuess;
+  CallReplay?: CallReplay;
+  Caller?: Caller;
   CoachBrief?: CoachBrief;
   CoachNote?: CoachNote;
   E1RMPoint?: E1RMPoint;
@@ -79,6 +85,7 @@ export interface Contracts {
   FailureAnalysis?: FailureAnalysis;
   FailureHypothesis?: FailureHypothesis;
   FailurePattern?: FailurePattern;
+  Fork?: Fork;
   Lift?: Lift;
   LiftProgress?: LiftProgress;
   LoggedExercise?: LoggedExercise;
@@ -90,11 +97,14 @@ export interface Contracts {
   Point2?: Point2;
   Point3?: Point3;
   QualityIssue?: QualityIssue;
+  RecentTopSet?: RecentTopSet;
   Recommendation?: Recommendation;
   Reconstruction?: Reconstruction;
   Rep?: Rep;
   RepComparison?: RepComparison;
   RepOutcome?: RepOutcome;
+  ReplayBin?: ReplayBin;
+  ReplayedSet?: ReplayedSet;
   Routine?: Routine;
   RoutineChange?: RoutineChange;
   RoutineExercise?: RoutineExercise;
@@ -147,7 +157,7 @@ export interface AiOverview {
   training_kinds: ("claude" | "chatgpt" | "other")[];
 }
 /**
- * Words by the user's AI app. The evidence is read from the user's data by this server, never copied from the AI.
+ * Words by the user's AI app. The evidence is read from the user's own data, never copied from the AI.
  *
  * This interface was referenced by `Contracts`'s JSON-Schema
  * via the `definition` "CoachNote".
@@ -157,6 +167,7 @@ export interface CoachNote {
   created_at: string;
   author: string;
   author_kind: "claude" | "chatgpt" | "other";
+  connection_id?: string;
   title: string;
   body: string;
   evidence: Evidence[];
@@ -329,6 +340,147 @@ export interface BodyWeight {
   weight_kg: number;
 }
 /**
+ * A set the lifter plans, and who said what about it. Settled from the Hevy log.
+ *
+ * While the lifter's own number is missing, ``guesses`` stays empty and ``called`` only says who has a number.
+ *
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "Call".
+ */
+export interface Call {
+  id: string;
+  created_at: string;
+  lift: Lift;
+  weight_kg: number;
+  reps: number;
+  status: "open" | "made" | "missed" | "void";
+  needs_your_number: boolean;
+  called: Caller[];
+  guesses?: CallGuess[];
+  app_declines?: string | null;
+  closest?: Caller[];
+  workout_id?: string | null;
+  settled_on?: string | null;
+  settled_set?: LoggedSet | null;
+  note?: string | null;
+  open_until: string;
+  is_demo?: boolean;
+}
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "Caller".
+ */
+export interface Caller {
+  by: "you" | "app" | "ai";
+  name?: string | null;
+  id?: string | null;
+  address?: string | null;
+}
+/**
+ * One caller's chance that the lifter makes the set. Given once and never changed.
+ *
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "CallGuess".
+ */
+export interface CallGuess {
+  caller: Caller;
+  p_make: number;
+  given_at: string;
+  reason?: string | null;
+  estimate?: Measure | null;
+  needs_kg?: number | null;
+  counts?: boolean;
+}
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "LoggedSet".
+ */
+export interface LoggedSet {
+  index: number;
+  type?: "normal" | "warmup" | "dropset" | "failure";
+  weight_kg?: number | null;
+  reps?: number | null;
+  rpe?: number | null;
+  distance_m?: number | null;
+  duration_s?: number | null;
+}
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "CallBoard".
+ */
+export interface CallBoard {
+  calls: Call[];
+  duels: CallDuel[];
+  recent_sets: RecentTopSet[];
+  days_to_settle: number;
+  enough_calls: number;
+}
+/**
+ * Two callers compared on the calls both of them made in time, and on no others.
+ *
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "CallDuel".
+ */
+export interface CallDuel {
+  a: Caller;
+  b: Caller;
+  calls: number;
+  a_off: number | null;
+  b_off: number | null;
+  closer: Caller | null;
+  reading: string;
+}
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "RecentTopSet".
+ */
+export interface RecentTopSet {
+  lift: Lift;
+  weight_kg: number;
+  reps: number;
+  day: string;
+}
+/**
+ * How the app would have called heavy sets already in the log, each from the sessions before it.
+ *
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "CallReplay".
+ */
+export interface CallReplay {
+  sets: number;
+  made: number;
+  since: string | null;
+  capped: boolean;
+  reading: string;
+  bins: ReplayBin[];
+  misses: ReplayedSet[];
+  against_the_odds: ReplayedSet[];
+  limits: string[];
+}
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "ReplayBin".
+ */
+export interface ReplayBin {
+  low: number;
+  high: number;
+  said: number;
+  sets: number;
+  made: number;
+}
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "ReplayedSet".
+ */
+export interface ReplayedSet {
+  day: string;
+  lift: Lift;
+  weight_kg: number;
+  reps: number;
+  p_make: number;
+  made: boolean;
+}
+/**
  * This interface was referenced by `Contracts`'s JSON-Schema
  * via the `definition` "CoachBrief".
  */
@@ -385,6 +537,8 @@ export interface Experiment {
   is_demo?: boolean;
   created_at: string;
   suggested_by?: string | null;
+  suggested_reason?: string | null;
+  takes?: string | null;
 }
 /**
  * This interface was referenced by `Contracts`'s JSON-Schema
@@ -496,6 +650,18 @@ export interface FailureHypothesis {
   counter_evidence?: Evidence[];
 }
 /**
+ * What to take after an attempt, for both of its results. These chances count that result, ``attempts`` do not.
+ *
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "Fork".
+ */
+export interface Fork {
+  lift: Lift;
+  after: 1 | 2;
+  if_made: Attempt;
+  if_missed: Attempt;
+}
+/**
  * This interface was referenced by `Contracts`'s JSON-Schema
  * via the `definition` "LiftProgress".
  */
@@ -509,6 +675,7 @@ export interface LiftProgress {
   verdict: TrendVerdict;
   verdict_reason: string;
   change_points?: string[];
+  change_words?: string[];
   missed_sets?: number;
 }
 /**
@@ -522,19 +689,6 @@ export interface LoggedExercise {
   notes?: string | null;
   superset_id?: number | null;
   sets: LoggedSet[];
-}
-/**
- * This interface was referenced by `Contracts`'s JSON-Schema
- * via the `definition` "LoggedSet".
- */
-export interface LoggedSet {
-  index: number;
-  type?: "normal" | "warmup" | "dropset" | "failure";
-  weight_kg?: number | null;
-  reps?: number | null;
-  rpe?: number | null;
-  distance_m?: number | null;
-  duration_s?: number | null;
 }
 /**
  * This interface was referenced by `Contracts`'s JSON-Schema
@@ -554,6 +708,7 @@ export interface MeetPlan {
   };
   assumptions: string[];
   missing_lifts: Lift[];
+  forks?: Fork[];
 }
 /**
  * This interface was referenced by `Contracts`'s JSON-Schema
@@ -570,6 +725,9 @@ export interface MeetRequest {
   };
   missed_openers?: {
     [k: string]: number;
+  };
+  miss_reasons?: {
+    [k: string]: "strength" | "technical";
   };
   simulations?: number;
 }

@@ -111,6 +111,42 @@ tables are in [`eval/results/browser.md`](../eval/results/browser.md).
 A break of more than three weeks inside a test always ends without a verdict. So the app rarely credits a useless change, but it misses most small gains. How much lifters vary from day to day in this simulation is
 our assumption, not a measurement.
 
+## Is the app's own number in a call any good?
+
+Before a heavy set the app says how likely you are to make it. `python -m eval.intelligence.calls` lets 400 simulated lifters per row plan
+12 sets each, from easy to hopeless around their true strength.
+
+| The app said about | Made, most sets logged with RPE | Made, never any RPE |
+|---|---|---|
+| 11 to 15% | 10% | 17% |
+| 44% | 55% | 82% |
+| 65% | 74% | 98% |
+| 81% | 90% | 100% |
+| 96% | 100% | almost never said |
+
+- With RPE it is too careful by up to about ten points in the middle. Without RPE it is far too careful, because it cannot tell an easy set
+  from a hard one. The page tells such a lifter.
+- We did not tune the numbers to close this gap, because it depends on how our simulated lifters differ from real ones.
+- The average error is 31 points with RPE and 38 without. Always saying the average chance gives 50. Zero is impossible, because each
+  set is only made or missed.
+
+## Does the named explanation match the cause?
+
+After a set the app ranks explanations: a weak position, fatigue, the bar path, a load that is too heavy. `python -m eval.causes`
+simulates sets with one known cause (90 per row) and counts how often that cause leads. The full tables are in
+[`eval/results/causes.md`](../eval/results/causes.md).
+
+- Made sets: the right one led in 82 to 100% of sets.
+- Missed sets: a weak position always led when it was the cause. For the other causes it led far too often: the right one led in 29% of
+  sets missed through fatigue, 13% missed through the bar path and 57% missed because the load was too heavy.
+- A measured fact that does not fit an explanation takes 25% off its support. That raised the share over all rows from 57% to 67%. No
+  row got worse. The 25% was set by hand.
+
+How each cause looks in a video is our own idea, both in the simulator and in the rules. So this shows that the rules do what we
+meant, not that they are right about real lifters. After a miss, the page says next to the finding that a sticking point comes out on top
+too often. It also lists what speaks against each explanation, and says that a test
+shows whether the fix helps, not whether the explanation was right.
+
 ## What goes wrong
 
 - **Losing the bar for half a second or more costs reps.** With one 0.5 s gap inside a rep, only 68% of sets had the

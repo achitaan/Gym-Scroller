@@ -181,6 +181,15 @@ def test_proposed_test_is_started_not_duplicated():
     assert all(r.experiment is None for r in b.recommendations)
 
 
+def test_what_an_ai_app_suggested_is_not_given_as_our_own_advice():
+    log = stalled()
+    day = last_day(log)
+    waiting = paused_test(log, status=ExperimentStatus.proposed, started_on=None, suggested_by="Claude")
+    assert coach(log, day, [], [waiting]) == coach(log, day, [], [])
+    started = coach(log, day, [], [waiting.model_copy(update={"status": ExperimentStatus.running, "started_on": day})])
+    assert started != coach(log, day, [], [])       # once the lifter starts it, it is a test like any other
+
+
 @pytest.mark.parametrize(
     ("verdict", "title"),
     [

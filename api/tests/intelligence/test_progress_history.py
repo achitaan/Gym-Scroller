@@ -1,3 +1,4 @@
+import re
 import time
 from datetime import timedelta
 
@@ -123,6 +124,29 @@ def test_a_session_without_rpe_is_not_a_false_dip():
 
 def test_one_day_is_singular():
     assert "over 1 day." in progress_of(simulate(lambda d: 180, [0, 1])).verdict_reason
+
+
+def test_the_trend_names_its_range_and_agrees_with_the_slope():
+    p = progress_of(simulate(lambda d: 180 + d / 7, twice_weekly(10), seed=2))
+    centre, low, high = (float(x) for x in re.search(
+        r"([+-][\d.]+)% per week \(95% range ([+-][\d.]+) to ([+-][\d.]+)\)", p.verdict_reason).groups())
+    per_kg = 100 / p.current_e1rm.value
+    assert centre == pytest.approx(p.slope_kg_per_week.value * per_kg, abs=0.06)
+    sigma = p.slope_kg_per_week.sigma * per_kg
+    assert 1.9 * sigma < (high - low) / 2 + 0.1 and (high - low) / 2 - 0.1 < 2.3 * sigma
+    assert "plus or minus" not in p.verdict_reason and "-0.0" not in p.verdict_reason
+
+
+@pytest.mark.parametrize(("strength", "words"), [
+    (lambda d: 160 + 3 * min(d, 70) / 7, "from rising to level"),
+    (lambda d: 180 + 3 * max(0, d - 70) / 7, "from level to rising"),
+    (lambda d: 180 - 3 * max(0, d - 70) / 7, "from level to falling"),
+    (lambda d: 180 + 4 * min(d, 70) / 7 - 3 * max(0, d - 70) / 7, "from rising to falling")])
+def test_a_change_point_says_which_way_the_trend_turned(strength, words):
+    p = progress_of(simulate(strength, twice_weekly(20), noise=0.004, seed=3))
+    assert len(p.change_words) == len(p.change_points) >= 1
+    nearest = min(range(len(p.change_points)), key=lambda i: abs((p.change_points[i] - START).days - 70))
+    assert p.change_words[nearest] == words
 
 
 def test_years_of_training_are_read_quickly():

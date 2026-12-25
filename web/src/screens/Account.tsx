@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { api, exportUrl } from "@/api/client";
-import { forgetAll, useAction } from "@/api/resource";
+import { forgetAll, useAction, useResource } from "@/api/resource";
 import type { UnitSystem } from "@/contracts";
-import { Button, Link, navigate, Notice, Page, Segmented, Sheet, useToast } from "@/ui";
+import { Button, ButtonLink, Link, navigate, Notice, Page, Segmented, Sheet, useToast } from "@/ui";
 import { ago } from "@/ui/dates";
 import { useSession } from "@/ui/session";
 import { chooseTheme, type ThemeChoice, themeChoice } from "@/ui/theme";
@@ -15,6 +15,7 @@ export function AccountScreen() {
   const toast = useToast();
   const [theme, setTheme] = useState<ThemeChoice>(themeChoice);
   const [confirming, setConfirming] = useState(false);
+  const ai = useResource("ai", api.ai);
   const demo = !!session.is_demo;
   const units = useAction(async (u: UnitSystem) => {
     setSession({ ...session, units: u });
@@ -48,12 +49,13 @@ export function AccountScreen() {
           <Segmented label="Appearance" value={theme} onChange={(t) => { setTheme(t); chooseTheme(t); }} options={[{ value: "system", label: "System" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
         </Row>
         {!demo && <Row title="Body weight" note={session.body_measurements_consent ? "Read from Hevy with your consent. Only the weight is stored." : "Not read. To allow it, disconnect and connect again with the box ticked."} />}
+        <Row title="Your AI apps" note={ai.data && (ai.data.connections.length ? `${ai.data.connections.length} connected: ${ai.data.connections.map((c) => c.app_name).join(", ")}.` : "None connected.")}><ButtonLink href="/coach" variant="secondary">Open Coach</ButtonLink></Row>
         <Row title="Your data" note="A JSON file with everything stored about you."><a className="btn btn-secondary" href={exportUrl} download>Export</a></Row>
         <Row title={demo ? "Leave the synthetic lifter" : "Sign out"} note={demo ? "Deletes this synthetic lifter and takes you to the start, where you can connect your own account." : "Ends this browser's session. Your data stays."}>
           <Button variant="secondary" busy={leave.busy} onClick={() => void leave.run("logout")}>{demo ? "Leave" : "Sign out"}</Button>
         </Row>
         {!demo && (
-          <Row title="Disconnect Hevy" note="Deletes the keys to your Hevy account, and your workouts, filmed sets and tests, from Second Attempt. Your Hevy account is not touched.">
+          <Row title="Disconnect Hevy" note="Deletes the keys to your Hevy account, and your workouts, filmed sets, tests and notes, from Second Attempt. AI apps lose access. Your Hevy account is not touched.">
             <Button variant="danger" onClick={() => setConfirming(true)}>Disconnect and delete</Button>
           </Row>
         )}
@@ -63,7 +65,7 @@ export function AccountScreen() {
       <Sheet open={confirming} onClose={() => setConfirming(false)} title="Disconnect and delete?">
         <div className="stack">
           <p>This deletes, right away and for good:</p>
-          <ul className="bullets"><li>your copy of {plural(session.workout_count ?? 0, "workout")} and your routines</li><li>every filmed set and its measurements</li><li>every test and its result</li><li>the keys that let us read your Hevy account</li></ul>
+          <ul className="bullets"><li>your copy of {plural(session.workout_count ?? 0, "workout")} and your routines</li><li>every filmed set and its measurements</li><li>every test and its result</li><li>the notes your AI wrote, and its access</li><li>the keys that let us read your Hevy account</li></ul>
           <p className="muted">Routine edits you already applied stay in Hevy. <a href={exportUrl} download>Export your data first</a> if you want a copy.</p>
           <Button block variant="danger" busy={leave.busy} onClick={() => void leave.run("disconnect")}>Disconnect and delete</Button>
           <Button block variant="quiet" onClick={() => setConfirming(false)}>Keep my account connected</Button>

@@ -18,21 +18,29 @@ export function Loaded<T>({ from, label, rows = 3, children }: {
   );
 }
 
-const SOURCE = { video: "Video", hevy: "Hevy log", model: "Model" } as const;
+const SOURCE = { video: "Video", hevy: "Hevy log", model: "Estimate" } as const;
 
-export function EvidenceList({ items }: { items: Evidence[] }) {
+const LINKS: Record<string, { at: string; label: string }> = { analysis: { at: "/film", label: "Open the filmed set" }, test: { at: "/tests", label: "Open the test" } };
+
+/** `onRep` is given on the page of the filmed set, where a rep can be shown at once. `linked` lists refs the page links to already.
+ * `cited` numbers the rows for a text that points at them, and marks the one the reader asked for. */
+export function EvidenceList({ items, onRep, linked = [], cited }: {
+  items: Evidence[]; onRep?: (rep: number) => void; linked?: string[]; cited?: { id: string; lit: number | null };
+}) {
   if (!items.length) return <p className="quiet">No supporting evidence was attached.</p>;
   return (
     <ul className="evidence">
       {items.map((e, i) => {
-        const [kind, ref] = e.ref?.split(/:(.*)/s) ?? [];
+        const [kind = "", ref] = e.ref?.split(/:(.*)/s) ?? [];
+        const link = ref && !linked.includes(e.ref!) ? LINKS[kind] : undefined;
         return (
-          <li key={i}>
-            <span className="source">{SOURCE[e.source]}</span>
+          <li key={i} {...(cited && { id: `${cited.id}-${i + 1}`, tabIndex: -1, className: cited.lit === i + 1 ? "lit" : undefined })}>
+            <span className="source">{cited && <b>{i + 1}</b>}{SOURCE[e.source]}</span>
             <div>
               <p>{e.text}</p>
               {e.value && <MeasureText measure={e.value} />}
-              {kind === "analysis" && ref && <Link href={`/film/${ref}`} className="small">Open the filmed set</Link>}
+              {onRep && kind === "rep" && ref && <button type="button" className="link-btn" onClick={() => onRep(Number(ref))}>See rep {ref}</button>}
+              {link && <Link href={`${link.at}/${encodeURIComponent(ref!)}`} className="small">{link.label}</Link>}
             </div>
           </li>
         );

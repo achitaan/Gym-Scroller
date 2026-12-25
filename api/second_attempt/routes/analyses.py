@@ -18,6 +18,7 @@ from ..intelligence import experiments
 from ..intelligence.history import similar_sets
 from ..storage import Repo
 from .deps import Context, Ctx
+from .limits import check_film, room_for_film
 from .training import progress_by_lift
 
 router = APIRouter()
@@ -68,6 +69,8 @@ async def analyse_and_store(request: AnalyseRequest, ctx: Context) -> SetAnalysi
     repo, lift = ctx.repo, request.tracked.lift
     if request.load_kg is not None and not 0 < request.load_kg <= 1000:
         raise invalid("Enter a load between 0 and 1000 kg.")
+    check_film(request.tracked)
+    await room_for_film(repo, ctx.user.is_demo)
     request, reps = await _linked_set(request, repo)
     similar = similar_sets(await repo.workouts(), await repo.templates(), lift, request.load_kg, reps)
     reference = pick_reference(await repo.analyses(lift, REFERENCE_CANDIDATES), request.load_kg)
@@ -105,6 +108,7 @@ async def upload(ctx: Ctx, file: Annotated[UploadFile, File()], lift: Annotated[
         raise _no_vision() from error
     if not models_available(model_dir):
         raise _no_vision()
+    await room_for_film(ctx.repo, ctx.user.is_demo)
     limit = ctx.services.settings.max_upload_mb * 1_000_000
     handle, name = tempfile.mkstemp(prefix=UPLOAD_PREFIX, suffix=".mp4")
     try:

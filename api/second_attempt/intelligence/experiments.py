@@ -49,6 +49,8 @@ BASELINE_DAYS = 112         # older training says little about the current trend
 MAX_BASELINE = 24
 MIN_E1RM_EFFECT = 0.015     # 1.5% of e1RM: roughly one attempt increment
 SAME_LOAD = 0.025           # bar speed is only comparable at the same load
+PACE_DAYS = 56              # the last eight weeks say how often you train a lift
+MIN_PACE_SESSIONS = 3       # fewer in that time is no pace
 LB_KG = 0.45359237
 ALPHA = 0.05                # one-sided
 RESAMPLES = 2000
@@ -74,52 +76,98 @@ _VIDEO = {
 }
 
 
+_GRIND, _HIPS = FailurePattern.grind_sticking, FailurePattern.hips_rise_first
+
+
 @dataclass(frozen=True)
 class _Fix:
+    """An extra exercise. ``belief`` is the reason and ``how`` the instruction: they must name the same position."""
     words: tuple[str, ...] | None   # title words of the variant to look for; None means the lift itself
     sets: int
     reps: int
     intensity: float                # share of the competition lift's e1RM
     phrase: str
     belief: str
+    how: str = ""
+    fits: tuple[FailurePattern, ...] = ()       # alternatives only: the findings that ``belief`` answers
+    zone: tuple[float, float] = (0, 100)        # ... and where the bar slowed, in % of the way up
 
 
-_PAUSED = _Fix(("pause", "paused"), 2, 3, 0.75, "paused {lift}s",
-               "Pausing where the bar slows trains force in exactly that range.")
-_PAUSED_LIGHT = _Fix(("pause", "paused"), 2, 4, 0.65, "lighter paused {lift}s",
-                     "Holding position under a load you control makes the same path easier to repeat.")
 _BACK_OFF = _Fix(None, 2, 5, 0.70, "back-off {lift} sets",
-                 "More submaximal practice of the lift itself is the most direct extra stimulus.")
-# Used in order when the user has no paused variant. All are common assistance lifts for the same pattern.
+                 "More practice of the lift itself, at a weight you control, is the simplest extra training for it.")
+# Where a pause belongs in the usual form of the exercise.
+_USUAL_PAUSE = {Lift.squat: "at the bottom", Lift.bench: "on your chest", Lift.deadlift: "just off the floor"}
+HOLD_FROM = 15              # % of the way up; lower than this, the usual pause is already at the slow part
+
+
+def _part(height: float) -> str:
+    """A height a lifter can find without a ruler."""
+    parts = {25: "about a quarter of the way up", 33: "about a third of the way up", 50: "about halfway up",
+             67: "about two thirds of the way up", 75: "about three quarters of the way up", 90: "just before lockout"}
+    return parts[min(parts, key=lambda p: abs(p - height))]
+
+
+def _paused(lift: Lift, pattern: FailurePattern, height: float | None) -> _Fix:
+    """Paused reps. A sticking point sets where to pause; every other finding gets the pause everybody means."""
+    place, words = _USUAL_PAUSE[lift], ("pause", "paused")
+    hold = f"Hold still for two seconds {place} in every rep."
+    if pattern is _GRIND:
+        if height is not None and height >= HOLD_FROM:
+            there = _part(height)
+            safe = "" if lift is Lift.deadlift else " Set the safety bars first."
+            # A stop halfway up is harder than the usual pause, hence the lighter bar.
+            effort = "pulling" if lift is Lift.deadlift else "pushing"
+            return _Fix(words, 2, 3, 0.70, "paused {lifts}", f"The bar slowed {there}, and a short hold there is "
+                        f"practice at holding your position and {effort} from that point.",
+                        f"In every rep, stop for one second {there}, where the bar slowed, then finish.{safe}")
+        belief = {Lift.deadlift: "Holding the bar just off the floor is practice at keeping your position while it is "
+                                 "slow."}.get(lift, f"A pause {place} takes away the rebound, so you have to push "
+                                                    "through the slow part without its help.")
+        return _Fix(words, 2, 3, 0.75, "paused {lifts}", belief, hold)
+    if pattern is _HIPS:
+        return _Fix(words, 2, 3, 0.75, "paused {lifts}", f"A pause {place} gives you time to set your back, so that "
+                    "your chest and hips can come up together.", hold)
+    if pattern is FailurePattern.short_rom:
+        belief = f"A pause {place} makes you go all the way down in every rep."
+        if lift is Lift.deadlift:                       # it always starts on the floor, so range is lost at the top
+            belief, hold = ("A hold at the top makes you finish every rep.",
+                            "Hold still for two seconds at the top of every rep.")
+    else:
+        belief = f"A pause {place} with a lighter bar lets you feel where it is, so the same path is easier to repeat."
+    return _Fix(words, 2, 4, 0.65, "lighter paused {lifts}", belief, hold)
+
+
+# Used in order when the user has no paused variant and the reason fits the finding. All are common assistance lifts.
 _ALTERNATIVES: dict[Lift, list[_Fix]] = {
     Lift.squat: [
-        _Fix(("front",), 2, 4, 0.60, "front squats", "Front squats train the upright drive and punish leaning."),
-        _Fix(("box",), 2, 4, 0.65, "box squats", "Box squats train starting force from a dead stop."),
+        _Fix(("front",), 2, 4, 0.60, "front squats", "Front squats make you stay upright and give your legs more of "
+             "the work.", fits=(_GRIND, _HIPS)),
+        _Fix(("box",), 2, 4, 0.65, "box squats", "A box takes away the rebound and sets the same depth for every rep.",
+             "Use a box at your usual depth and stay tight on it.", (_GRIND, FailurePattern.short_rom)),
     ],
     Lift.bench: [
-        _Fix(("close",), 2, 5, 0.65, "close-grip bench presses", "A closer grip loads the triceps in the slow range."),
-        _Fix(("spoto",), 2, 4, 0.70, "Spoto presses", "Stopping above the chest trains force off the bottom."),
+        _Fix(("close",), 2, 5, 0.65, "close-grip bench presses", "A closer grip gives your triceps more of the work "
+             "once the bar is off your chest.", fits=(_GRIND,), zone=(HOLD_FROM, 100)),
+        _Fix(("spoto",), 2, 4, 0.70, "Spoto presses", "A stop just above your chest takes away the rebound, so you "
+             "have to press from a still bar.", "Stop for one second just above your chest.", (_GRIND,), (0, 40)),
     ],
     Lift.deadlift: [
-        _Fix(("deficit",), 2, 4, 0.65, "deficit deadlifts", "Pulling from a deficit trains the start of the pull."),
-        _Fix(("romanian", "rdl"), 2, 6, 0.55, "Romanian deadlifts", "Romanian deadlifts strengthen the hinge."),
+        _Fix(("deficit",), 2, 4, 0.65, "deficit deadlifts", "Standing on a low platform makes the first part of the "
+             "pull longer, which is where the bar slowed.", "Stand on a platform 2 to 5 cm high.", (_GRIND,), (0, 30)),
+        _Fix(("romanian", "rdl"), 2, 6, 0.55, "Romanian deadlifts", "Romanian deadlifts train your hips and back to "
+             "hold their position with a moving bar.", fits=(_GRIND, _HIPS), zone=(HOLD_FROM, 100)),
     ],
 }
 
 
-@dataclass(frozen=True)
-class _Plan:
-    metric: str                     # preferred video metric
-    fix: _Fix | None
-
-
-_PLANS: dict[FailurePattern, _Plan] = {
-    FailurePattern.grind_sticking: _Plan("sticking_velocity", _PAUSED),
-    FailurePattern.fatigue_decay: _Plan("mean_velocity_at_load", _BACK_OFF),
-    FailurePattern.bar_drift: _Plan("path_deviation", _PAUSED_LIGHT),
-    FailurePattern.hips_rise_first: _Plan("sticking_velocity", _PAUSED),
-    FailurePattern.short_rom: _Plan("rom_variability", _PAUSED_LIGHT),
-    FailurePattern.load_jump: _Plan("mean_velocity_at_load", None),
+# What the video measures for each finding, when the log has no baseline to work with.
+_METRICS: dict[FailurePattern, str] = {
+    FailurePattern.grind_sticking: "sticking_velocity",
+    FailurePattern.fatigue_decay: "mean_velocity_at_load",
+    FailurePattern.bar_drift: "path_deviation",
+    FailurePattern.hips_rise_first: "sticking_velocity",
+    FailurePattern.short_rom: "rom_variability",
+    FailurePattern.load_jump: "mean_velocity_at_load",
 }
 
 
@@ -139,15 +187,40 @@ def _find_template(fix: _Fix, lift: Lift, templates: list[ExerciseTemplate],
     return None
 
 
-def _choose_fix(plan: _Plan, lift: Lift, templates: list[ExerciseTemplate],
+def _choose_fix(pattern: FailurePattern, height: float | None, lift: Lift, templates: list[ExerciseTemplate],
                 used: list[str]) -> tuple[_Fix | None, ExerciseTemplate | None]:
-    if plan.fix is None:
+    if pattern is FailurePattern.load_jump:
         return None, None
-    options = [plan.fix, *(_ALTERNATIVES[lift] if plan.fix.words else [])]
-    for fix in options:
-        if template := _find_template(fix, lift, templates, used):
+    if pattern in (FailurePattern.fatigue_decay, FailurePattern.inconclusive):      # inconclusive: a stall in the log
+        return _BACK_OFF, _find_template(_BACK_OFF, lift, templates, used)
+    first = _paused(lift, pattern, height)
+    for fix in (first, *_ALTERNATIVES[lift]):
+        fitting = fix is first or pattern in fix.fits and (pattern is not _GRIND or fix.zone == (0, 100) or (
+            height is not None and fix.zone[0] <= height <= fix.zone[1]))
+        if fitting and (template := _find_template(fix, lift, templates, used)):
             return fix, template
-    return plan.fix, None
+    return first, None
+
+
+def _slow_height(analysis: SetAnalysis) -> float | None:
+    """Where the bar slowed in the rep that the finding is about, in % of the way up."""
+    judged = analysis.comparison.subject_rep if analysis.comparison else None
+    missed = [r for r in analysis.reps if r.outcome is RepOutcome.failed]
+    rep = next((r for r in analysis.reps if r.index == judged), None) or (missed or analysis.reps or [None])[-1]
+    return rep.sticking_height.value if rep else None
+
+
+def _takes(progress: LiftProgress | None, today: date, before: int) -> str | None:
+    """How long the test lasts if you keep training the lift as often as you do now."""
+    days = {p.day for p in progress.points if 0 <= (today - p.day).days < PACE_DAYS} if progress else set()
+    if len(days) < MIN_PACE_SESSIONS:
+        return None
+    pace = len(days) * 7 / min(PACE_DAYS, (today - progress.points[0].day).days + 1)    # a new log is shorter
+    weeks, half, name = max(1, round((SESSIONS_PER_ARM + before) / pace)), round(2 * pace) / 2, LIFT_NAME[progress.lift]
+    often = {0.0: f"less than one {name} session every two weeks", 0.5: f"one {name} session every two weeks",
+             1.0: f"one {name} session a week"}.get(half, f"{half:g} {name} sessions a week")
+    parts = f": {before} more filmed sessions before the change and {SESSIONS_PER_ARM} with it" if before else ""
+    return f"About {weeks} week{'s' * (weeks != 1)} at your logged pace of {often}{parts}."
 
 
 def _round_load(kg: float, units: UnitSystem) -> float:
@@ -162,7 +235,7 @@ def _change(fix: _Fix, template: ExerciseTemplate, e1rm: Measure | None, phrase:
     return RoutineChange(
         kind="add_exercise", template_id=template.id, title=template.title,
         sets=[RoutineSet(weight_kg=weight, reps=fix.reps) for _ in range(fix.sets)],
-        note=f"Second Attempt test: {fix.sets} x {fix.reps}, after your main sets.",
+        note=f"Second Attempt test: {fix.sets} x {fix.reps}, after your main sets. {fix.how}".rstrip(),
         rationale=f"Adds {phrase} and leaves everything else in the routine alone, so the test has one change.")
 
 
@@ -192,16 +265,16 @@ def design(analysis: SetAnalysis | None, progress: LiftProgress | None, template
     if analysis is not None:
         top = analysis.failure.hypotheses[0] if analysis.failure.hypotheses else None
         blocked = any(i.severity == "blocking" for i in analysis.issues)
-        if not top or blocked or top.pattern not in _PLANS or top.likelihood < MIN_LIKELIHOOD:
+        if not top or blocked or top.pattern not in _METRICS or top.likelihood < MIN_LIKELIHOOD:
             return None
-        lift, pattern, plan = analysis.lift, top.pattern, _PLANS[top.pattern]
+        lift, pattern, height = analysis.lift, top.pattern, _slow_height(analysis)
         cause, evidence = f"Your filmed set points to this: {top.title.rstrip('.')}.", top.evidence[:4]
         if progress and progress.lift is not lift:
             progress = None
     else:
         if not progress or progress.verdict not in (TrendVerdict.flat, TrendVerdict.declining):
             return None
-        lift, pattern, plan = progress.lift, FailurePattern.inconclusive, _Plan("e1rm", _BACK_OFF)
+        lift, pattern, height = progress.lift, FailurePattern.inconclusive, None
         cause = f"Your log shows this: {progress.verdict_reason}"
         evidence = [Evidence(text=progress.verdict_reason, source="hevy", value=progress.slope_kg_per_week,
                              ref=f"workout:{progress.points[-1].workout_id}")]
@@ -216,9 +289,9 @@ def design(analysis: SetAnalysis | None, progress: LiftProgress | None, template
         noise = robust_line(t, y)[2]
         minimum = math.ceil(max(MIN_E1RM_EFFECT * float(np.median(y)), noise) * 2) / 2
         effort = "Log your sets in Hevy as usual, with RPE if you can. No filming needed."
-        before = f"Your last {len(baseline)} logged sessions, trained the way you already train."
+        before, to_film = "Your logged sessions before the change, trained the way you already train.", 0
     else:
-        metric = plan.metric
+        metric, to_film = _METRICS.get(pattern, "e1rm"), MIN_BASELINE - 1
         video = _VIDEO.get(metric)
         value = _video_value(analysis, metric) if analysis else None
         if not video or value is None or not analysis.load_kg:
@@ -227,20 +300,20 @@ def design(analysis: SetAnalysis | None, progress: LiftProgress | None, template
         baseline = [ExperimentObservation(day=analysis.created_at.date(), arm="baseline", value=value,
                                           source_ref=f"analysis:{analysis.id}")]
         effort = "Film one set at the load of the original set each session, from the same angle."
-        before = (f"Film {MIN_BASELINE - 1} more sessions at the same load, over at least two weeks, before you change "
+        before = (f"Film {to_film} more sessions at the same load, over at least two weeks, before you change "
                   "anything. Without them there is nothing to compare against.")
 
-    fix, template = _choose_fix(plan, lift, templates, progress.template_ids if progress else [])
+    fix, template = _choose_fix(pattern, height, lift, templates, progress.template_ids if progress else [])
     if fix is None:
         phrase = "smaller load jumps"
         belief = "Smaller steps let you finish reps you would otherwise miss."
         instruction = f"Raise your top {name} set by no more than 2.5% from one session to the next. {effort}"
         changes = []
     else:
-        phrase, belief = fix.phrase.format(lift=name), fix.belief
+        phrase, belief = fix.phrase.format(lift=name, lifts=name + ("es" if name.endswith("s") else "s")), fix.belief
         dose = f"{fix.sets} sets of {fix.reps} {phrase}" if fix.words else f"{fix.sets} {phrase} of {fix.reps} reps"
         what = f"Add {dose} at about {fix.intensity:.0%} of your estimated {name} max"
-        instruction = f"{what}, after your main sets. Change nothing else. {effort}"
+        instruction = f"{what}, after your main sets. {fix.how} Change nothing else. {effort}".replace("  ", " ")
         changes = []
         if template:
             changes = [_change(fix, template, progress.current_e1rm if progress else None, phrase, units)]
@@ -249,17 +322,19 @@ def design(analysis: SetAnalysis | None, progress: LiftProgress | None, template
     direction = "raise" if higher else "reduce"
     amount = f"{100 * minimum / float(np.median([o.value for o in baseline])):.1f}%" if metric == "e1rm" else (
         f"{minimum:g} {unit}")
+    # The metric measures the result of the change. Whether the finding was the cause is another question.
+    scope = " A pass would show that the change helped, not that this reading of the video was right." * bool(analysis)
     return Experiment(
         id=id, lift=lift, pattern=pattern, metric=metric, metric_label=label, unit=unit, higher_is_better=higher,
         question=f"Do {phrase} {direction} my {label[0].lower() + label[1:]}?",
-        hypothesis=f"{cause} {belief} If that is right, {label[0].lower() + label[1:]} should "
-                   f"{'rise' if higher else 'fall'} by at least {amount} beyond your current trend.",
+        hypothesis=f"{cause} {belief} If that is right, your {label[0].lower() + label[1:]} should "
+                   f"{'rise' if higher else 'fall'} by at least {amount} beyond your current trend.{scope}",
         minimum_effect=minimum,
         baseline=ExperimentArm(label="Before", instruction=before),
         intervention=ExperimentArm(label=phrase[0].upper() + phrase[1:], instruction=instruction),
         sessions_per_arm=SESSIONS_PER_ARM, status=ExperimentStatus.proposed, observations=baseline, changes=changes,
         evidence=evidence, source_analysis_id=analysis.id if analysis else None,
-        is_demo=analysis.is_demo if analysis else False, created_at=now)
+        is_demo=analysis.is_demo if analysis else False, created_at=now, takes=_takes(progress, today, to_film))
 
 
 # ---------- observe ----------
@@ -430,8 +505,8 @@ def conclude(exp: Experiment) -> ExperimentResult:
     label = exp.metric_label[0].lower() + exp.metric_label[1:]
     explanation = (
         f"{reading} After removing the trend you were already on, your {label} changed by "
-        f"{sign * effect * scale:+.{digits}f}{unit} (90% interval {low:+.{digits}f} to {high:+.{digits}f}{unit}). "
-        f"That compares {n1} session{'s' * (n1 != 1)} after the change with {n0} before it, which is a small sample. ")
+        f"{sign * effect * scale:+.{digits}f}{unit} (90% range {low:+.{digits}f} to {high:+.{digits}f}{unit}). "
+        f"That compares {n1} test session{'s' * (n1 != 1)} with {n0} baseline sessions, which is a small sample. ")
     if n1 < exp.sessions_per_arm:
         explanation += f"You planned {exp.sessions_per_arm} sessions, so this is an early read. "
     return ExperimentResult(

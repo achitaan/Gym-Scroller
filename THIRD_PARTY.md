@@ -45,9 +45,9 @@ Each package keeps its own licence file inside the Docker image, in its `*.dist-
 
 | Licence | Packages |
 |---|---|
-| MIT | aiosqlite, alembic, annotated-doc, annotated-types, anyio, fastapi, greenlet (parts PSF-2.0), h11, httptools, mako, pydantic, pydantic-core, pydantic-settings, PyYAML, SQLAlchemy, typing-inspection, uvloop (or Apache-2.0), watchfiles |
+| MIT | aiosqlite, alembic, annotated-doc, annotated-types, anyio, fastapi, greenlet (parts PSF-2.0), attrs, h11, httptools, jsonschema, jsonschema-specifications, mako, mcp, mcp-types, pydantic, pydantic-core, pydantic-settings, PyJWT, PyYAML, referencing, rpds-py, SQLAlchemy, truststore, typing-inspection, uvloop (or Apache-2.0), watchfiles |
 | MIT-0 | cffi |
-| BSD-3-Clause | click, httpcore, httpx, idna, MarkupSafe, pycparser, python-dotenv, scipy, starlette, uvicorn, websockets |
+| BSD-3-Clause | click, httpcore, httpcore2, httpx, httpx2, idna, MarkupSafe, pycparser, python-dotenv, scipy, sse-starlette, starlette, uvicorn, websockets |
 | BSD-3-Clause and others (0BSD, MIT, Zlib, CC0-1.0) | numpy |
 | Apache-2.0 | asyncpg, opentelemetry-api, python-multipart |
 | Apache-2.0 or BSD-3-Clause | cryptography |

@@ -47,6 +47,7 @@ const SCREENS = [
   { name: "film", path: "/film", ready: "h1" },
   { name: "analysis", path: "/film/demo-analysis", ready: "h1" },
   { name: "analysis-details", path: "/film/demo-analysis", ready: "h1", act: openDetails },
+  { name: "analysis-sound", path: "/film/demo-analysis", ready: ".hear", act: async (p) => { await button(p, "Hear the bar").click(); await p.getByText("Sound is on.").waitFor(); await button(p, "Hear both").click(); await p.locator(".hear-both [data-on]").waitFor(); } },
   { name: "analysis-missing", path: "/film/no-such-set", ready: ".notice, h1" },
   { name: "tests", path: "/tests", ready: ".tests" },
   { name: "tests-error", path: "/tests", ready: ".notice-error", before: failing("**/api/experiments") },
@@ -60,6 +61,9 @@ const SCREENS = [
     await p.locator(".diff").waitFor();
     await openDetails(p);
   } },
+  { name: "calls", path: "/calls?lift=deadlift", ready: ".call-reveal", act: openDetails },
+  { name: "calls-empty", path: "/calls", ready: ".call-new", before: (p) => p.route("**/api/calls", async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), calls: [], duels: [], recent_sets: [] } })) },
+  { name: "calls-error", path: "/calls", ready: ".notice-error", before: failing("**/api/calls") },
   { name: "platform", path: "/platform", ready: ".lift-row", act: openDetails },
   { name: "platform-edit", path: "/platform", ready: ".lift-row", act: async (p) => { await button(p, /^change squat/i).click(); await dialog(p); } },
   { name: "platform-live", path: "/platform", ready: ".lift-row", act: async (p) => {
@@ -68,6 +72,17 @@ const SCREENS = [
     await button(p, "I missed my opener").click();
     await p.locator(".now").waitFor();
   } },
+  { name: "coach-local", path: "/coach", ready: ".connect-off" },
+  { name: "coach-public", path: "/coach", ready: ".connect", before: (p) => withAi(p, { connections: [], notes: [] }) },
+  { name: "coach-connected", path: "/coach", ready: ".note", before: withAi, act: async (p) => { await p.locator(".suggested").waitFor(); await openDetails(p); await p.locator(".fig").click(); await p.locator(".lit").waitFor(); } },
+  { name: "coach-disconnect", path: "/coach", ready: ".note", before: withAi, act: async (p) => { await button(p, /^Disconnect/).click(); await dialog(p); } },
+  { name: "today-suggestion", path: "/", ready: ".your-ai a[href='/coach'] svg", before: withAi },
+  { name: "analysis-note", path: "/film/demo-analysis", ready: ".note", before: withAi },
+  { name: "connect-ai", path: "/connect-ai?request=x", ready: ".agree-end", before: (p) => p.route("**/api/ai/requests/x", (r) => r.fulfill({ json: {
+    id: "x", app_name: "An app with a rather long name of its own", kind: "other", returns_to: "connector.a-rather-long-hostname.example.com", on_this_computer: false,
+    asks_training: true, training_blocked: "Hevy has not approved sharing its data with this app.", expires_at: new Date().toISOString() } })) },
+  { name: "connect-ai-problem", path: "/connect-ai?problem=unknown_app", ready: "h1", signedOut: true },
+  { name: "connect-ai-signed-out", path: "/connect-ai?request=x", ready: ".welcome-actions", signedOut: true },
   { name: "account", path: "/account", ready: ".settings" },
   { name: "account-real", path: "/account", ready: ".settings", before: asRealAccount, act: async (p) => { await button(p, "Disconnect and delete").click(); await dialog(p); } },
   { name: "sync", path: "/sync", ready: "text=See what to do today" },
@@ -82,6 +97,22 @@ let draft;
 
 function patchSession(page, patch) {
   return page.route("**/api/session", async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), ...patch } }));
+}
+/** What a public server answers once an AI app is connected, has written a note and has suggested the draft test. */
+async function withAi(page, patch = {}) {
+  const now = new Date().toISOString();
+  const evidence = [{ text: "Rep 4 stopped and came back down.", source: "video", ref: "rep:4", value: { value: 39.4, unit: "%", sigma: 2, basis: "measured" } }];
+  const ai = {
+    server_url: "https://a-rather-long-hostname.example.com/mcp", reachable: true, training_kinds: ["claude"],
+    connections: [{ id: "c", app_name: "Claude", kind: "claude", returns_to: "claude.ai", shares_training: true, created_at: now, last_used_at: now }],
+    notes: [{ id: "n", created_at: now, author: "Claude", author_kind: "claude", title: "The grind starts before the miss", body: "It stopped at {1}.\n\nHow deep: {2}.", evidence, lift: "squat", analysis_id: "demo-analysis" }],
+    ...patch,
+  };
+  await page.route("**/api/ai", (r) => r.fulfill({ json: ai }));
+  await page.route("**/api/experiments", async (r) => {
+    const all = await (await r.fetch()).json();
+    return r.fulfill({ json: all.map((e) => (e.status === "proposed" ? { ...e, suggested_by: "Claude", suggested_reason: "The bar slows in the same place every time." } : e)) });
+  });
 }
 function asRealAccount(page) {
   return patchSession(page, { is_demo: false, username: "a_username_as_long_as_hevy_will_ever_allow" });
@@ -163,7 +194,7 @@ async function keyboard(browser, signedIn) {
 
   await page.goto(base);
   await page.locator(".lifts").waitFor();
-  for (const [link, what, ready] of [[/^Tests$/, "Tests", ".tests"], [/^Platform$/, "Platform", ".lift-row"], [/^Film$/, "Film", "h1"], [/^Today$/, "Today", ".lifts"]]) {
+  for (const [link, what, ready] of [[/^Tests$/, "Tests", ".tests"], [/^Coach$/, "Coach", ".connect-off"], [/^Platform$/, "Platform", ".lift-row"], [/^Film$/, "Film", "h1"], [/^Today$/, "Today", ".lifts"]]) {
     await page.evaluate(() => document.activeElement?.blur());
     if (!(await tabTo(link))) continue;
     await page.keyboard.press("Enter");
@@ -197,6 +228,11 @@ async function main(browser) {
   await page.locator(".lifts").waitFor();
   draft = await page.evaluate(async () => {
     const { csrf_token } = await (await fetch("/api/session")).json();
+    // One call waits for the lifter's number, and one shows the numbers of all callers.
+    const post = (url, body) => fetch(`/api/calls${url}`, { method: "POST", headers: { "X-CSRF-Token": csrf_token, "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
+    await post("", { lift: "squat", weight_kg: 172.5, reps: 1 });
+    const { id } = await post("", { lift: "deadlift", weight_kg: 210, reps: 1 });
+    await post(`/${id}/number`, { p_make: 0.7 });
     const made = await fetch("/api/analyses/demo-analysis/experiment", { method: "POST", headers: { "X-CSRF-Token": csrf_token } });
     const saved = await fetch("/api/experiments", { method: "POST", headers: { "X-CSRF-Token": csrf_token, "Content-Type": "application/json" }, body: JSON.stringify(await made.json()) });
     return (await saved.json()).id;

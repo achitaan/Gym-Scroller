@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 
@@ -41,7 +42,9 @@ class Harness:
         return self.app.state.services
 
     def browser(self) -> Browser:
-        browser = Browser(transport=httpx.ASGITransport(self.app, raise_app_exceptions=False), base_url="http://test")
+        settings = self.services.settings       # a client keeps Secure cookies to itself on http
+        browser = Browser(transport=httpx.ASGITransport(self.app, raise_app_exceptions=False),
+                          base_url=settings.public_url if settings.secure_cookies else "http://test")
         self.browsers.append(browser)
         return browser
 
@@ -51,10 +54,32 @@ class Harness:
 
 
 @asynccontextmanager
+async def started(app):
+    """In a task of its own, as under uvicorn: pytest ends a fixture in another task than it began, and the task group
+    of the MCP session manager does not allow that."""
+    ready, stop = asyncio.Event(), asyncio.Event()
+
+    async def serve() -> None:
+        async with app.router.lifespan_context(app):
+            ready.set()
+            await stop.wait()
+    server, waiter = asyncio.create_task(serve()), asyncio.create_task(ready.wait())
+    await asyncio.wait({server, waiter}, return_when=asyncio.FIRST_COMPLETED)
+    waiter.cancel()
+    if server.done():
+        server.result()         # raises what stopped the start
+    try:
+        yield
+    finally:
+        stop.set()
+        await server
+
+
+@asynccontextmanager
 async def running(settings: Settings):
     hevy = FakeHevy()
     app = create_app(settings, transport=hevy.transport)
-    async with app.router.lifespan_context(app):
+    async with started(app):
         harness = Harness(app, hevy)
         yield harness
         for browser in harness.browsers:

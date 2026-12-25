@@ -12,15 +12,16 @@ from ..contracts import Routine, RoutineChange, RoutineProposal
 from ..errors import AppError, invalid, not_found
 from ..hevy import normalise
 from .deps import Context, Ctx
+from .limits import MAX_CHANGES, ChangeIn, Label, Text, room_for_edit
 
 router = APIRouter()
 
 
 class ProposalRequest(BaseModel):
-    routine_id: str
-    changes: Annotated[list[RoutineChange], Field(min_length=1, max_length=50)]
-    reason: str
-    experiment_id: str | None = None
+    routine_id: Label
+    changes: Annotated[list[ChangeIn], Field(min_length=1, max_length=MAX_CHANGES)]
+    reason: Text
+    experiment_id: Label | None = None
 
 
 async def _read_hevy(ctx: Context, routine_id: str) -> tuple[dict[str, Any], Routine]:
@@ -56,25 +57,38 @@ async def list_all(ctx: Ctx) -> list[RoutineProposal]:
     return await ctx.repo.proposals()
 
 
-@router.post("/proposals")
-async def create(request: ProposalRequest, ctx: Ctx) -> RoutineProposal:
-    repo = ctx.repo
-    if request.experiment_id and await repo.experiment(request.experiment_id) is None:
-        raise not_found("This experiment")
-    before = await repo.routine(request.routine_id)
-    if before is None:
+async def current_routine(routine_id: str, ctx: Context) -> Routine:
+    """As it is in Hevy right now, not as it was at the last sync."""
+    found = await ctx.repo.routine(routine_id)
+    if found is None:
         raise not_found("This routine")
     if not ctx.user.is_demo:
-        _, before = await _read_hevy(ctx, request.routine_id)
-        await repo.save_routine(before)
-    changes = await _with_known_titles(ctx, request.changes)
+        _, found = await _read_hevy(ctx, routine_id)
+        await ctx.repo.save_routine(found)
+    return found
+
+
+async def propose(before: Routine, changes: list[RoutineChange], reason: str, ctx: Context,
+                  experiment_id: str | None = None, suggested_by: str | None = None) -> RoutineProposal:
+    """Stores the edit for the user to decide on. Nothing is written to Hevy. Needs the user's write lock."""
+    changes = await _with_known_titles(ctx, changes)
     proposal = RoutineProposal(
         id=str(uuid.uuid4()), routine_id=before.id, routine_title=before.title, before=before,
-        after=_edit(before, changes), changes=changes, reason=request.reason, status="pending",
-        is_demo=ctx.user.is_demo, created_at=datetime.now(UTC), experiment_id=request.experiment_id)
-    await repo.save_proposal(proposal)
+        after=_edit(before, changes), changes=changes, reason=reason, status="pending", is_demo=ctx.user.is_demo,
+        created_at=datetime.now(UTC), experiment_id=experiment_id, suggested_by=suggested_by)
+    await room_for_edit(ctx.repo)
+    await ctx.repo.save_proposal(proposal)
     await ctx.db.commit()
     return proposal
+
+
+@router.post("/proposals")
+async def create(request: ProposalRequest, ctx: Ctx) -> RoutineProposal:
+    if request.experiment_id and await ctx.repo.experiment(request.experiment_id) is None:
+        raise not_found("This experiment")
+    before = await current_routine(request.routine_id, ctx)
+    async with ctx.services.write_locks(ctx.user.id):
+        return await propose(before, request.changes, request.reason, ctx, request.experiment_id)
 
 
 async def _pending(proposal_id: str, ctx: Context) -> RoutineProposal:

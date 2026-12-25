@@ -272,8 +272,8 @@ def _concluded(exp: Experiment, name: str, change: str, source: str, ref: str) -
         ),
     }[result.verdict]
     evidence = Evidence(
-        text=f"{_count(result.n_intervention, 'session')} after the change compared with {result.n_baseline} before "
-        "it, with your earlier trend removed.",
+        text=f"{_count(result.n_intervention, 'test session')} compared with "
+        f"{_count(result.n_baseline, 'baseline session')}, with your earlier trend removed.",
         source=source,
         ref=ref,
         value=result.effect if result.effect.value is not None else None,
@@ -373,12 +373,13 @@ def _from_analyses(
                     "hypothesis",
                     f"Your filmed {name} points to one thing worth testing.",
                     f"Test {_change_name(draft)} for {_count(draft.sessions_per_arm, 'session')}",
-                    f"{finding.text} {draft.intervention.instruction}",
+                    " ".join(filter(None, (finding.text, draft.intervention.instruction, draft.takes))),
                     "experiment",
                     top.likelihood,
                     [finding, *top.evidence[:2]],
                     [
-                        "This is the best supported reading of one video, not a diagnosis. The test is there to check.",
+                        "This is the best supported reading of one video, not a diagnosis. The test shows whether the "
+                        "change helps, not whether this reading is right.",
                         *a.failure.limits[:1],
                     ],
                     lift,
@@ -436,7 +437,7 @@ def _from_progress(
                         "stall",
                         f"Your estimated {name} max shows no clear change.",
                         f"Test {_change_name(draft)} for {_count(draft.sessions_per_arm, 'session')}",
-                        draft.intervention.instruction,
+                        " ".join(filter(None, (draft.intervention.instruction, draft.takes))),
                         "experiment",
                         max(0.5, sure),
                         [trend],
@@ -739,6 +740,8 @@ def brief(
         else "Looked for workouts in your log and found none."
     ]
 
+    # What an AI app suggested waits in Coach under the app's name. Here we give only our own advice.
+    experiments = [e for e in experiments if not (e.suggested_by and e.status is ExperimentStatus.proposed)]
     experiments = [observe(e, log, analyses, templates) if e.status in ACTIVE else e for e in experiments]
     active = sum(e.status in ACTIVE for e in experiments)
     known = {f"workout:{w.id}" for w in log} | {f"analysis:{a.id}" for a in analyses}

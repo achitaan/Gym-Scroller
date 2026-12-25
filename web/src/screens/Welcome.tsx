@@ -12,34 +12,46 @@ const AUTH_ERRORS: Record<string, string> = {
   state_mismatch: "The sign-in took too long or was opened in another tab. Start it again from here.",
 };
 
-export function WelcomeScreen({ expired }: { expired: boolean }) {
+const authError = () => new URLSearchParams(location.search).get("auth_error");
+
+export function AuthError() {
+  const code = authError();
+  return code && <Notice tone="warn" title="Hevy was not connected">{AUTH_ERRORS[code] ?? "Hevy did not complete the sign-in. Nothing was read. Try again in a moment."}</Notice>;
+}
+
+/** The two ways in. Welcome moves on to Today after the demo starts; the page that connects an AI app stays where it is. */
+export function WaysIn({ onDemo }: { onDemo?: () => void }) {
   const { session, setSession } = useSession();
   const [sheet, setSheet] = useState(false);
-  const authError = new URLSearchParams(location.search).get("auth_error");
   const demo = useAction(async () => {
     const s = await api.demo();
-    navigate("/", { replace: true });
+    onDemo?.();
     setSession(s);
   });
+  return (
+    <>
+      <div className="welcome-actions">
+        {session.hevy_configured && <Button onClick={() => setSheet(true)}>Connect Hevy</Button>}
+        <Button variant={session.hevy_configured ? "secondary" : "primary"} busy={demo.busy} onClick={() => void demo.run()}>Try with a synthetic lifter</Button>
+      </div>
+      {session.hevy_configured
+        ? <p className="quiet">The synthetic lifter needs no account. Before you connect yours, you see exactly what is read.</p>
+        : <p className="quiet">This server has no Hevy client credentials yet, so accounts cannot be connected here. The synthetic lifter works fully. The person running the server adds credentials as described in the deployment guide.</p>}
+      {demo.error && <Notice tone="error" title="The synthetic lifter did not load">{demo.error.message}</Notice>}
+      <ConnectSheet open={sheet} onClose={() => setSheet(false)} />
+    </>
+  );
+}
 
+export function WelcomeScreen({ expired }: { expired: boolean }) {
   return (
     <div className="welcome">
       <div className="welcome-copy">
-        {authError && (
-          <Notice tone="warn" title="Hevy was not connected">{AUTH_ERRORS[authError] ?? "Hevy did not complete the sign-in. Nothing was read. Try again in a moment."}</Notice>
-        )}
-        {expired && !authError && <Notice tone="warn" title="Your session ended">Connect again to continue. If you disconnected Second Attempt inside Hevy, your data here has been deleted.</Notice>}
+        <AuthError />
+        {expired && !authError() && <Notice tone="warn" title="Your session ended">Connect again to continue. If you disconnected Second Attempt inside Hevy, your data here has been deleted.</Notice>}
         <h1>You missed the lift. Find out where, then fix one thing.</h1>
-        <p className="lede">Hevy knows what you lifted. It cannot see how the bar moved. Film a squat, bench or deadlift: Second Attempt finds where the bar slowed and turns that into one test in your Hevy routine.</p>
-        <div className="welcome-actions">
-          {session.hevy_configured && <Button onClick={() => setSheet(true)}>Connect Hevy</Button>}
-          <Button variant={session.hevy_configured ? "secondary" : "primary"} busy={demo.busy} onClick={() => void demo.run()}>Try with a synthetic lifter</Button>
-        </div>
-        {session.hevy_configured && <p className="quiet">The synthetic lifter needs no account. Before you connect yours, you see exactly what is read.</p>}
-        {!session.hevy_configured && (
-          <p className="quiet">This server has no Hevy client credentials yet, so accounts cannot be connected here. The synthetic lifter works fully. The person running the server adds credentials as described in the deployment guide.</p>
-        )}
-        {demo.error && <Notice tone="error" title="The synthetic lifter did not load">{demo.error.message}</Notice>}
+        <p className="lede">Hevy knows what you lifted. It cannot see how the bar moved. Film a squat, bench or deadlift: Second Attempt finds where the bar slowed and turns that into one test in your Hevy routine. Connect your own Claude or ChatGPT and argue with the finding.</p>
+        <WaysIn onDemo={() => navigate("/", { replace: true })} />
       </div>
       <StrobeIllustration />
       <ol className="loop">
@@ -49,7 +61,6 @@ export function WelcomeScreen({ expired }: { expired: boolean }) {
         <li><strong>Read</strong> the result against a pass mark set in advance.</li>
         <li><strong>Plan</strong> nine attempts from your own numbers.</li>
       </ol>
-      <ConnectSheet open={sheet} onClose={() => setSheet(false)} />
     </div>
   );
 }
@@ -63,7 +74,7 @@ function ConnectSheet({ open, onClose }: { open: boolean; onClose: () => void })
         <dl className="consent">
           <div><dt>What is read</dt><dd>Your workouts, exercises and routines, to follow your strength and check your tests. Also your username, picture and weight unit.</dd></div>
           <div><dt>What is written</dt><dd>Nothing on its own. A routine changes only after you see the exact edit and press Apply.</dd></div>
-          <div><dt>Who else sees it</dt><dd>No AI provider and no other lifter. Your data is never used to train a model.</dd></div>
+          <div><dt>Who else sees it</dt><dd>No other lifter. No AI provider either, unless you connect your own Claude or ChatGPT and agree to what it sees. We never use your data to train a model.</dd></div>
           <div><dt>How to undo it</dt><dd>Disconnect in Account. That deletes everything Second Attempt holds about you.</dd></div>
         </dl>
         <div className="rule" style={{ paddingTop: 8 }}>

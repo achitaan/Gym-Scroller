@@ -53,7 +53,7 @@ def upgrade() -> None:
         sa.Column("created_at", MOMENT, nullable=False),
         sa.Column("last_used_at", MOMENT),
     )
-    op.create_index("ix_ai_connections_user_id", "ai_connections", ["user_id"])
+    op.create_index("ix_ai_connections_user_id_client_id", "ai_connections", ["user_id", "client_id"], unique=True)
     op.create_index("ix_ai_connections_client_id", "ai_connections", ["client_id"])
     op.create_table(
         "ai_tokens",

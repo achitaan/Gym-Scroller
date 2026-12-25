@@ -5,10 +5,12 @@ import type { Evidence, FailureHypothesis, Measure, QualityIssue, Rep, SetAnalys
 import { finding, subjectOf } from "@/share/card";
 import { Button, ButtonLink, Chip, Icon, IconButton, MeasureText, navigate, Notice, Page, Segmented, Sheet, Skeleton, useToast, useUnits } from "@/ui";
 import { BarPath, SpeedKey } from "@/viz/BarPath";
+import { HearBoth, HearLift } from "@/viz/HearLift";
 import { repAt, repSpan, runs, stickingTime, topSpeed } from "@/viz/math";
 import { Playhead, usePlayhead } from "@/viz/playhead";
 import { RepComparison } from "@/viz/RepComparison";
 import { OUTCOME_LABEL, OutcomeMark, VelocityTrace } from "@/viz/VelocityTrace";
+import { AboutSet } from "../coach/About";
 import { deleteClip, loadClip, saveClip } from "./clips";
 import { type Rate, usePlayer } from "./usePlayer";
 import { VideoStage } from "./VideoStage";
@@ -189,7 +191,7 @@ function Analysis({ analysis: a }: { analysis: SetAnalysis }) {
                 <dd><span>Rep {subject.index}, {stall.toFixed(1)} s</span><Button size="sm" variant="secondary" aria-label="Show the moment" onClick={() => jump(stall, subject.index)}>Show</Button></dd>
               </div>
             )}
-            {cause && <div><dt>Likely cause</dt><dd>{cause.title}</dd></div>}
+            {cause && <div><dt>Points to</dt><dd>{cause.title}</dd></div>}
             {cause && <Fix id={a.id} />}
           </dl>
         )}
@@ -214,6 +216,7 @@ function Analysis({ analysis: a }: { analysis: SetAnalysis }) {
 
           <VelocityTrace analysis={a} head={head} domain={span} height={wide ? 230 : 190} onScrubStart={player.pause} />
           <Transport head={head} player={player} frame={1 / (a.video.analysed_fps || 30)} loop={loop} setLoop={setLoop} />
+          <HearLift analysis={a} head={head} playing={player.playing} />
           <div className="viz stage-key">
             <SpeedKey top={top} />
             {top != null && <span>Shaded band: one standard deviation</span>}
@@ -226,10 +229,10 @@ function Analysis({ analysis: a }: { analysis: SetAnalysis }) {
 
       {lead && (
         <section className="find-section">
-          <h2>{lead.pattern === "inconclusive" ? "What this clip can say" : "Why it most likely happened"}</h2>
+          <h2>{lead.pattern === "inconclusive" ? "What this clip can say" : "What the video points to"}</h2>
           <div className="stack-lg">
             <Hypothesis h={lead} lead onRef={seeRep} />
-            {cause && <p className="muted">One set cannot prove a cause. A test in your own training can.</p>}
+            {cause && <p className="muted">One set cannot prove a cause. A test in your own training shows whether the fix helps you.</p>}
             {others.length > 0 && (
               <details className="more">
                 <summary>{others.length} other {others.length === 1 ? "explanation" : "explanations"} considered</summary>
@@ -242,6 +245,8 @@ function Analysis({ analysis: a }: { analysis: SetAnalysis }) {
         </section>
       )}
 
+      {reps.length > 0 && <AboutSet id={a.id} onRep={seeRep} />}
+
       {comparison && (
         <section className="find-section">
           <h2>Against {comparison.reference_label.charAt(0).toLowerCase() + comparison.reference_label.slice(1)}</h2>
@@ -250,6 +255,7 @@ function Analysis({ analysis: a }: { analysis: SetAnalysis }) {
             {comparison.subject_velocity.some((v) => v != null) && (
               <>
                 <RepComparison analysis={a} />
+                <HearBoth analysis={a} />
                 <p className="quiet">Thin lines join the moments that time warping matched, so a slower rep is compared at the same stage of the lift.</p>
               </>
             )}
@@ -433,6 +439,7 @@ function Hypothesis({ h, lead, onRef }: { h: FailureHypothesis; lead?: boolean; 
       <div className="evidence-cols">
         <EvidenceList title={h.pattern === "inconclusive" ? "What is known" : "Points to it"} items={h.evidence} onRef={onRef} />
         <EvidenceList title="Points away from it" items={h.counter_evidence ?? []} onRef={onRef} />
+        {h.pattern !== "inconclusive" && !h.counter_evidence?.length && <p className="quiet">Nothing measured in this set speaks against it.</p>}
       </div>
       {lead && h.pattern !== "inconclusive" && <p className="quiet">Support ranks these explanations against each other. It is not a probability.</p>}
     </article>

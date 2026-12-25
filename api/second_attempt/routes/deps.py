@@ -14,7 +14,16 @@ from ..config import Settings
 from ..contracts import Session, UnitSystem
 from ..errors import AppError, NotSignedIn
 from ..hevy import HevyClient, HevyOAuth, HevySync, UserLocks
-from ..security import ANALYSES_PATH, SESSION_COOKIE, UPLOAD_PATH, Quota, Signer, UserSlots, cookie_name
+from ..security import (
+    ANALYSES_PATH,
+    KNOWN_REGISTER,
+    SESSION_COOKIE,
+    UPLOAD_PATH,
+    Quota,
+    Signer,
+    UserSlots,
+    cookie_name,
+)
 from ..storage import Repo, SessionMaker
 from ..storage.models import BrowserSession, User
 
@@ -33,7 +42,16 @@ def user_quotas() -> dict[str, Quota]:
         "POST /api/meet/plan": Quota(120, 60),
         "POST /api/sync": Quota(15, 300),                       # all users share one limit at Hevy
         "GET /api/exercise-history": Quota(60, 300),
+        "GET /api/calls/replay": Quota(20, 60),                 # walks through the whole log
+        "POST /mcp": Quota(120, 60),
     }
+
+
+def address_quotas() -> dict[str, Quota]:
+    """For AI apps signing in. Claude and ChatGPT do that for all their users from a few addresses, so they count
+    apart when they register."""
+    return {"/authorize": Quota(60, 60), "/register": Quota(120, 3600), KNOWN_REGISTER: Quota(3000, 3600),
+            "/token": Quota(600, 60), "/revoke": Quota(600, 60)}
 
 
 @dataclass
@@ -46,7 +64,9 @@ class Services:
     sync: HevySync
     demo_quota: Quota = field(default_factory=lambda: Quota(60, 3600))     # an office shares one address
     user_quotas: dict[str, Quota] = field(default_factory=user_quotas)
+    address_quotas: dict[str, Quota] = field(default_factory=address_quotas)
     user_slots: UserSlots = field(default_factory=lambda: UserSlots(REQUESTS_AT_ONCE))
+    ai_slots: UserSlots = field(default_factory=lambda: UserSlots(REQUESTS_AT_ONCE))    # apart, so the page never waits
     write_locks: UserLocks = field(default_factory=UserLocks)
     vision_slot: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(1))   # tracking fills the CPU
 

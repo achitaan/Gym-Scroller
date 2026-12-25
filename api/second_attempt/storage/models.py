@@ -127,6 +127,14 @@ class CoachNoteRow(Base):
     doc: Mapped[dict[str, Any]]
 
 
+class CallRow(Base):
+    __tablename__ = "calls"
+    user_id: Mapped[str] = _user_fk()
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    created_at: Mapped[datetime]
+    doc: Mapped[dict[str, Any]]                                          # numbers the lifter may not see yet included
+
+
 # ---------- AI apps connected by the user: we are the authorization server here, not the client ----------
 class AiClientRow(Base):
     """An app that registered itself. Belongs to no user and holds no user data."""
@@ -147,8 +155,9 @@ class AiRequestRow(Base):
 
 class AiConnectionRow(Base):
     __tablename__ = "ai_connections"
+    __table_args__ = (Index("ix_ai_connections_user_id_client_id", "user_id", "client_id", unique=True),)
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"))
     client_id: Mapped[str] = mapped_column(String(64), ForeignKey("ai_clients.id", ondelete="CASCADE"), index=True)
     app_name: Mapped[str] = mapped_column(String(80))
     kind: Mapped[str] = mapped_column(String(16))
@@ -172,4 +181,4 @@ class AiTokenRow(Base):
 
 
 USER_TABLES = [OAuthToken, BrowserSession, WorkoutRow, TemplateRow, RoutineRow, BodyWeightRow, AnalysisRow,
-               ExperimentRow, ProposalRow, CoachNoteRow, AiConnectionRow, AiTokenRow]
+               ExperimentRow, ProposalRow, CoachNoteRow, CallRow, AiConnectionRow, AiTokenRow]

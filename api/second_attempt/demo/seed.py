@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import random
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -9,15 +10,27 @@ from functools import lru_cache
 from pathlib import Path
 
 from .. import analysis
-from ..contracts import AnalyseRequest, Experiment, ExperimentStatus, Lift, SetAnalysis, SetType, TrackedSet, Workout
-from ..intelligence import experiments
+from ..contracts import (
+    AnalyseRequest,
+    CallGuess,
+    Experiment,
+    ExperimentStatus,
+    Lift,
+    SetAnalysis,
+    SetType,
+    TrackedSet,
+    Workout,
+)
+from ..intelligence import calls, experiments
 from ..intelligence.history import similar_sets
 from ..intelligence.progress import lift_progress
 from ..storage import Repo
 from .catalogue import TEMPLATES
-from .lifter import BENCH_CHANGE_WEEK, WEEKS, body_weights, routines, workouts
+from .lifter import BENCH_CHANGE_WEEK, SEED, WEEKS, body_weights, routines, workouts
 
 CLIP = Path(__file__).with_name("tracked_demo.json")      # tracked from a rendered clip, not from a person
+CALLED = {Lift.squat: range(21, 27), Lift.bench: [24], Lift.deadlift: [24]}     # weeks whose top set was called
+OWN_NUMBERS = [0.7, 0.75, 0.8, 0.85, 0.9, 0.95]                                 # what the synthetic lifter draws from
 
 
 @dataclass(frozen=True)
@@ -26,6 +39,7 @@ class Demo:
     logged: list[Workout]
     finished: Experiment | None
     filmed: SetAnalysis | None
+    called: list[calls.CallRecord]
 
 
 _one_at_a_time = threading.Lock()
@@ -34,7 +48,8 @@ _one_at_a_time = threading.Lock()
 @lru_cache(maxsize=2)
 def _build(hour: datetime) -> Demo:
     logged = workouts(hour)
-    return Demo(hour, logged, _finished_experiment(logged, hour), _filmed_set(logged, hour) if CLIP.is_file() else None)
+    return Demo(hour, logged, _finished_experiment(logged, hour), _filmed_set(logged, hour) if CLIP.is_file() else None,
+                _calls(logged))
 
 
 def _shared(hour: datetime) -> Demo:
@@ -56,6 +71,8 @@ async def fill(repo: Repo, demo: Demo) -> None:
         await repo.save_experiment(demo.finished)
     if demo.filmed:
         await repo.save_analysis(demo.filmed)
+    for call in demo.called:
+        await repo.save_call(call)
 
 
 def _finished_experiment(logged: list[Workout], now: datetime) -> Experiment | None:
@@ -69,6 +86,27 @@ def _finished_experiment(logged: list[Workout], now: datetime) -> Experiment | N
     running = draft.model_copy(update={"status": ExperimentStatus.running, "started_on": then.date(), "is_demo": True})
     seen = experiments.observe(running, logged, [], TEMPLATES)
     return seen.model_copy(update={"status": ExperimentStatus.concluded, "result": experiments.conclude(seen)})
+
+
+def _calls(logged: list[Workout]) -> list[calls.CallRecord]:
+    """Past top sets, each called the evening before. The app's number comes from the log as it was then, the lifter's
+    own is drawn at random, and the outcome is left to the code that settles real calls."""
+    rng, out = random.Random(SEED), []
+    for lift, weeks in CALLED.items():
+        for session in calls.lift_sessions(logged, TEMPLATES, lift):
+            week = int(session.workout_id.split("-")[2])
+            if week not in weeks:
+                continue
+            weight, reps, _ = calls.asked_of(session)
+            eve = session.start - timedelta(hours=20)
+            said = calls.forecast([w for w in logged if w.start_time < eve], TEMPLATES, lift, weight, reps, eve.date())
+            out.append(calls.CallRecord(
+                id=f"demo-call-{week}-{lift.value}", created_at=eve, lift=lift, weight_kg=weight, reps=reps,
+                is_demo=True, guesses=[CallGuess(caller=calls.YOU, p_make=rng.choice(OWN_NUMBERS), given_at=eve),
+                                       CallGuess(caller=calls.APP, p_make=said.p_make, given_at=eve,
+                                                 estimate=said.estimate, needs_kg=said.needs_kg,
+                                                 reason=said.caution)]))
+    return out
 
 
 def _filmed_set(logged: list[Workout], now: datetime) -> SetAnalysis:

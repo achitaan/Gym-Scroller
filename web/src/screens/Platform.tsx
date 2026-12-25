@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type ApiError } from "@/api/client";
-import type { Attempt, Lift, MeetPlan, MeetRequest } from "@/contracts";
+import type { Attempt, Fork, Lift, MeetPlan, MeetRequest } from "@/contracts";
 import { Button, ButtonLink, Link, MeasureText, Notice, NumberField, Page, Segmented, Sheet, Skeleton, useUnits } from "@/ui";
 import { TotalHistogram } from "@/ui/charts/TotalHistogram";
 import { Light, Plates, platesPerSide } from "@/ui/Plates";
 import { useSession } from "@/ui/session";
 import { formatNumber } from "@/ui/units";
-import { LIFT_NAME, LIFTS, percent } from "@/ui/words";
+import { chance, LIFT_NAME, LIFTS, PLUS_MINUS } from "@/ui/words";
 import { Limits } from "./shared";
 
 type Strategy = NonNullable<MeetRequest["strategy"]>;
 type Overrides = Partial<Record<Lift, number[]>>;
-/** What happened so far on one lift: the opener that was missed, and how many times that weight was missed. */
-interface Miss { openerKg: number; count: number }
+type Reason = NonNullable<MeetRequest["miss_reasons"]>[string];
+/** What happened so far on one lift: the opener that was missed, how many times, and why once the lifter has said so. */
+interface Miss { openerKg: number; count: number; reason?: Reason }
 type Missed = Partial<Record<Lift, Miss>>;
 
 const STRATEGY: Record<Strategy, string> = {
@@ -50,6 +51,7 @@ export function PlatformScreen() {
           // A missed opener is a fact: pin it and let everything after it be planned again.
           overrides_kg: { ...clean(overrides), ...Object.fromEntries(misses.map(([l, m]) => [l, [m.openerKg]])) },
           missed_openers: Object.fromEntries(misses.map(([l, m]) => [l, m.count])),
+          miss_reasons: Object.fromEntries(misses.flatMap(([l, m]) => (m.reason ? [[l, m.reason]] : []))),
           bodyweight_kg: about.bodyweight, sex: about.sex,
         });
         if (latest.current === ticket) { setPlan(p); setAnswered(Object.fromEntries(misses)); setError(null); }
@@ -65,6 +67,8 @@ export function PlatformScreen() {
 
   const lifts = plan ? LIFTS.filter((l) => plan.strength[l]) : [];
   const edited = Object.keys(clean(overrides)).length > 0;
+  const technical = mode === "live" && lifts.some((l) => answered[l]?.reason === "technical");
+  const out = mode === "live" ? lifts.find((l) => answered[l]?.count === 3) : undefined;
 
   return (
     <Page title="Platform">
@@ -91,11 +95,14 @@ export function PlatformScreen() {
             {lifts.map((lift) => (
               <LiftRow
                 key={lift} lift={lift} attempts={plan.attempts.filter((a) => a.lift === lift).sort((a, b) => a.number - b.number)}
-                busy={busy} live={mode === "live"} missed={mode === "live" ? answered[lift] : undefined} edited={!!overrides[lift]}
+                forks={(plan.forks ?? []).filter((f) => f.lift === lift)} busy={busy} live={mode === "live"} edited={!!overrides[lift]}
+                missed={mode === "live" ? answered[lift] : undefined} chosen={missed[lift]?.reason}
                 onMissed={(m) => setMissed((all) => ({ ...all, [lift]: m }))}
+                onReason={(reason) => setMissed((all) => (all[lift] ? { ...all, [lift]: { ...all[lift], reason } } : all))}
                 onEdit={() => setEditing(lift)}
               />
             ))}
+            {mode === "plan" && <p className="quiet attempts-note">Second and third are for when the attempt before is good. After a miss you take the same weight again. These are the chances before your first attempt. On the day they move with every result.</p>}
           </section>
           {plan.missing_lifts.length > 0 && (
             <Notice tone="warn" title={`No plan for ${plan.missing_lifts.map((l) => LIFT_NAME[l].toLowerCase()).join(" and ")}`}>
@@ -107,7 +114,7 @@ export function PlatformScreen() {
               <h2 id="total-h">Total{plan.missing_lifts.length > 0 && ", lifts above only"}</h2>
               <TotalNumber plan={plan} />
               <dl className="readout">
-                <div><dt>Risk of bombing out</dt><dd className="big"><span className="num">{percent(plan.p_bomb_out)}</span><span className="measure-note">Three misses on one lift, no total</span></dd></div>
+                <div><dt>Risk of bombing out</dt><dd className="big">{out ? <span className="small">It happened: three misses on the {LIFT_NAME[out].toLowerCase()}, no total</span> : <><span className="num">{chance(plan.p_bomb_out)}</span><span className="measure-note">Three misses on one lift, no total{technical && ". Does not count the same mistake again"}</span></>}</dd></div>
                 <div><dt>DOTS at the middle total</dt><dd className="big">{plan.dots_p50 != null ? <span className="num">{plan.dots_p50.toFixed(0)}</span> : <span className="muted small">Needs body weight and sex, below</span>}</dd></div>
               </dl>
             </div>
@@ -119,6 +126,7 @@ export function PlatformScreen() {
             <dl className="readout">
               {Object.entries(plan.strength).map(([l, m]) => <div key={l}><dt>{LIFT_NAME[l as Lift]} max</dt><dd className="big"><MeasureText measure={m} /></dd></div>)}
             </dl>
+            <p className="quiet">{PLUS_MINUS}</p>
             <Limits title="Assumptions" items={plan.assumptions} />
           </section>
           {edited && <Button variant="secondary" size="sm" onClick={() => setOverrides({})}>Go back to the suggested attempts</Button>}
@@ -145,41 +153,59 @@ function TotalNumber({ plan }: { plan: MeetPlan }) {
 }
 
 const ORDINAL = { 1: "Opener", 2: "Second", 3: "Third" } as const;
+const REASONS: { value: Reason; label: string }[] = [{ value: "strength", label: "Too heavy" }, { value: "technical", label: "Depth, command or groove" }];
+/** What the chance of the next attempt rests on. Until the lifter answers, the plan assumes the weight was too heavy. */
+const RESTS_ON: Record<Reason | "unknown", (chance: string) => string> = {
+  strength: (p) => `Your chance to make it is ${p}, now that this weight was too heavy once.`,
+  technical: (p) => `Your chance to be strong enough is ${p}. We cannot say how likely the same mistake is.`,
+  unknown: (p) => `If the weight was too heavy, your chance to make it is ${p}.`,
+};
 
-function LiftRow({ lift, attempts, busy, live, missed, edited, onMissed, onEdit }: {
-  lift: Lift; attempts: Attempt[]; busy: boolean; live: boolean; missed?: Miss; edited: boolean; onMissed: (m: Miss | undefined) => void; onEdit: () => void;
+function LiftRow({ lift, attempts, forks, busy, live, missed, chosen, edited, onMissed, onReason, onEdit }: {
+  lift: Lift; attempts: Attempt[]; forks: Fork[]; busy: boolean; live: boolean; missed?: Miss; chosen?: Reason; edited: boolean;
+  onMissed: (m: Miss | undefined) => void; onReason: (r: Reason) => void; onEdit: () => void;
 }) {
   const { weight } = useUnits();
   const next = attempts[0];
   const count = missed?.count ?? 0;
   const gone: Attempt[] = Array.from({ length: count }, (_, i) => ({ lift, number: (i + 1) as Attempt["number"], weight_kg: missed!.openerKg, p_make: 0 }));
   const upcoming = attempts.filter((a) => a.number > count);
+  // On the day, what follows an attempt depends on it. The plan as a whole does not take sides.
+  const path = live ? upcoming.map((a) => forks.find((f) => f.after === a.number - 1)?.if_made ?? a) : upcoming;
+  const again = live ? forks[0]?.if_missed : undefined;
   return (
     <div className="lift-row">
       <div className="lift-row-head">
         <h2>{LIFT_NAME[lift]}</h2>
         {live
           ? <div className="row">
-              {next && count < 3 && <Button size="sm" variant="danger" waiting={busy} onClick={() => onMissed({ openerKg: missed?.openerKg ?? next.weight_kg, count: count + 1 })}>{count ? "Missed it again" : "I missed my opener"}</Button>}
+              {next && count < 3 && <Button size="sm" variant="danger" waiting={busy} onClick={() => onMissed({ ...missed, openerKg: missed?.openerKg ?? next.weight_kg, count: count + 1 })}>{count ? "Missed it again" : "I missed my opener"}</Button>}
               {missed && <Button size="sm" variant="quiet" onClick={() => onMissed(count > 1 ? { ...missed, count: count - 1 } : undefined)}>Undo</Button>}
             </div>
           : <Button size="sm" variant="quiet" waiting={busy} onClick={onEdit} aria-label={`Change ${LIFT_NAME[lift].toLowerCase()} attempts`}>{edited ? "Your numbers" : "Change"}</Button>}
       </div>
       {missed && upcoming[0] && (
-        <p className="now" role="status">
-          <strong>{upcoming[0].weight_kg === missed.openerKg ? `Take ${weight(missed.openerKg)} again.` : `Go to ${weight(upcoming[0].weight_kg)}.`}</strong> {percent(upcoming[0].p_make)} to make it, now that you have missed. One good lift keeps you in the meet, so that comes before the total.
-        </p>
+        <div className="now">
+          <p role="status">
+            <strong>{upcoming[0].weight_kg === missed.openerKg ? `Take ${weight(missed.openerKg)} again.` : `Go to ${weight(upcoming[0].weight_kg)}.`}</strong> {RESTS_ON[missed.reason ?? "unknown"](chance(upcoming[0].p_make))} One good lift keeps you in the meet, so that comes before the total.
+          </p>
+          <div className="miss-why" role="group" aria-label={`Why you missed the ${LIFT_NAME[lift].toLowerCase()}`}>
+            <p aria-hidden="true">Why did you miss?</p>
+            {REASONS.map((r) => <button key={r.value} type="button" aria-pressed={chosen === r.value} onClick={() => onReason(r.value)}>{r.label}</button>)}
+          </div>
+        </div>
       )}
       {count === 3 && <p className="now" role="status"><strong>Three misses.</strong> There is no total today. Any lifts you still take count for themselves.</p>}
       <ol className="attempts">
         {gone.map((a) => <AttemptCell key={a.number} a={a} gone next={false} />)}
-        {upcoming.map((a) => <AttemptCell key={a.number} a={a} gone={false} next={live && a.number === count + 1} />)}
+        {path.map((a) => <AttemptCell key={a.number} a={a} gone={false} next={live && a.number === count + 1} after={live && a.number > count + 1} />)}
       </ol>
+      {again && <p className="quiet attempts-note">If you miss the {ORDINAL[(again.number - 1) as 1 | 2].toLowerCase()}, take {weight(again.weight_kg)} again: {chance(again.p_make)} {missed?.reason === "technical" ? "if the mistake does not come back" : "to make it if it was too heavy"}.</p>}
     </div>
   );
 }
 
-function AttemptCell({ a, gone, next }: { a: Attempt; gone: boolean; next: boolean }) {
+function AttemptCell({ a, gone, next, after }: { a: Attempt; gone: boolean; next: boolean; after?: boolean }) {
   const { weightNumber, weightUnit, system } = useUnits();
   const plates = platesPerSide(a.weight_kg, true);
   return (
@@ -187,9 +213,10 @@ function AttemptCell({ a, gone, next }: { a: Attempt; gone: boolean; next: boole
       <span className="ordinal">{ORDINAL[a.number]}{next && <span className="next-word"> next</span>}{gone && <Light result="miss" size={18} />}</span>
       <span className="num attempt-kg">{weightNumber(a.weight_kg)}<span className="visually-hidden"> {weightUnit}</span></span>
       {system === "imperial" && <span className="quiet">{formatNumber(a.weight_kg, 1)} kg</span>}
+      {after && <span className="quiet">if you make the {ORDINAL[(a.number - 1) as 1 | 2].toLowerCase()}</span>}
       <div className="attempt-plates">{plates && <Plates kg={a.weight_kg} collars height={40} />}</div>
       {gone ? <span className="make">Missed</span> : (
-        <span className="make"><i style={{ width: `${a.p_make * 100}%` }} /><span><strong>{percent(a.p_make)}</strong> make</span></span>
+        <span className="make"><i style={{ width: `${a.p_make * 100}%` }} /><span><strong>{chance(a.p_make)}</strong> make</span></span>
       )}
     </li>
   );

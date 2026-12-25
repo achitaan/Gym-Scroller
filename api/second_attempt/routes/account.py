@@ -12,10 +12,12 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import demo
+from ..ai.oauth import open_request
 from ..contracts import Session, SyncResult, UnitSystem
 from ..errors import AppError
 from ..hevy import GrantRejected
 from ..security import (
+    AI_COOKIE,
     DEMO_LIFETIME,
     SESSION_LIFETIME,
     STATE_COOKIE,
@@ -26,6 +28,7 @@ from ..security import (
 )
 from ..storage import Repo, purge_expired, purge_user
 from ..storage.models import BodyWeightRow, BrowserSession, User
+from . import calls
 from .deps import (
     Context,
     Ctx,
@@ -87,22 +90,28 @@ async def callback(request: Request, svc: Svc, db: Db, ctx: OptionalCtx, code: s
     secure = svc.settings.secure_cookies
     state_cookie = cookie_name(STATE_COOKIE, secure)
 
-    def finish(target: str) -> RedirectResponse:
-        response = RedirectResponse(target, 302)
+    ai_request = request.cookies.get(cookie_name(AI_COOKIE, secure))
+    waiting = await open_request(db, svc.signer, ai_request)
+    await db.commit()
+    # Whoever came here to connect an AI app goes on with that.
+    page = f"/connect-ai?request={ai_request}&" if waiting else "/?"
+
+    def finish(result: str) -> RedirectResponse:
+        response = RedirectResponse(page + result, 302)
         response.delete_cookie(state_cookie, path="/", httponly=True, secure=secure, samesite="lax")
         return response
 
     if error:       # nothing is granted on this path, so it does not depend on the state
-        return finish(f"/?auth_error={'access_denied' if error == 'access_denied' else 'hevy_error'}")
+        return finish(f"auth_error={'access_denied' if error == 'access_denied' else 'hevy_error'}")
     consent = svc.signer.check_state(state, request.cookies.get(state_cookie))
     if consent is None:
-        return finish("/?auth_error=state_mismatch")
+        return finish("auth_error=state_mismatch")
     if not code:
-        return finish("/?auth_error=hevy_error")
+        return finish("auth_error=hevy_error")
     try:
         grant = await svc.oauth.exchange(code)
     except (GrantRejected, AppError):
-        return finish("/?auth_error=exchange_failed")
+        return finish("auth_error=exchange_failed")
 
     user = await db.scalar(select(User).where(User.hevy_user_id == grant.user_id))
     is_new = user is None
@@ -124,7 +133,7 @@ async def callback(request: Request, svc: Svc, db: Db, ctx: OptionalCtx, code: s
             await db.commit()
         except AppError as reason:
             log.info("Units not read from Hevy (%s); staying with metric", reason.code)
-    response = finish("/?connected=1")
+    response = finish("connected=1")
     set_session_cookie(response, svc, token, SESSION_LIFETIME)
     return response
 
@@ -187,7 +196,9 @@ async def export(ctx: Ctx) -> JSONResponse:
         "workouts": await repo.workouts(), "exercise_templates": await repo.templates(),
         "routines": await repo.routines(), "body_weights": await repo.body_weights(),
         "analyses": await repo.analyses(limit=None), "experiments": await repo.experiments(),
-        "proposals": await repo.proposals(),
+        "proposals": await repo.proposals(), "coach_notes": await repo.notes(),
+        "ai_connections": await repo.connections(),
+        "calls": (await calls.board(ctx)).calls,        # as on the screen: a hidden number stays hidden here too
     }
     plain = {k: [i.model_dump(mode="json") for i in v] if isinstance(v, list) else v for k, v in data.items()}
     name = f"second-attempt-{'demo-' if user.is_demo else ''}{now:%Y-%m-%d}.json"

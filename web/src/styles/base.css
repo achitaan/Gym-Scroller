@@ -19,7 +19,7 @@ img, svg, video, canvas { display: block; max-width: 100%; }
 summary { cursor: pointer; }
 table { border-collapse: collapse; width: 100%; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
-main:focus, h1:focus, h3:focus, p:focus { outline: none; } /* reached by script, never by Tab */
+main:focus, h1:focus, h2:focus, h3:focus, p:focus { outline: none; } /* reached by script, never by Tab */
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .num { font-variant-numeric: tabular-nums lining-nums; font-stretch: 68%; font-weight: 700; letter-spacing: -0.01em; line-height: 0.9; }
 .num small { font-size: 0.42em; font-weight: 560; font-stretch: 80%; letter-spacing: 0; margin-left: 0.18em; }
@@ -88,6 +88,7 @@ main:focus, h1:focus, h3:focus, p:focus { outline: none; } /* reached by script,
 .field-box .unit { padding-right: var(--s3); color: var(--ink-3); font-size: var(--t-sm); }
 .select { min-height: 48px; padding: 0 var(--s3); border: 1px solid var(--rule-strong); border-radius: var(--radius); background: var(--surface); width: 100%; }
 .check { display: grid; grid-template-columns: 24px 1fr; gap: var(--s3); align-items: start; cursor: pointer; padding: var(--s2) 0; }
+.check:has(:disabled) { cursor: default; color: var(--ink-2); }
 .check input { width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--action); }
 
 /* chip, notice */

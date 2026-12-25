@@ -1,11 +1,15 @@
 import httpx
 import pytest
+from sqlalchemy import select
 
-from second_attempt.contracts import Experiment, ExperimentArm, ExperimentStatus, FailurePattern, Lift
+from second_attempt.contracts import CoachNote, Experiment, ExperimentArm, ExperimentStatus, FailurePattern, Lift
 from second_attempt.errors import HevyRateLimited
 from second_attempt.hevy.client import RateLimiter
+from second_attempt.storage import Repo
+from second_attempt.storage.models import User
 
 from ..fake_hevy import data, schema
+from .ai_app import App
 from .conftest import make_settings
 
 
@@ -114,6 +118,13 @@ async def test_disconnect_deletes_every_row(harness):
     await browser.post("/api/experiments", json=experiment().model_dump(mode="json"))
     await browser.post("/api/proposals", json={"routine_id": "u1-r", "reason": "x", "changes": [
         {"kind": "remove_set", "exercise_index": 0, "set_index": 2, "rationale": "x"}]})
+    await browser.post("/api/calls", json={"lift": "squat", "weight_kg": 100, "reps": 5})
+    await App(harness).connect(browser)
+    async with harness.services.sessions() as db:
+        note = CoachNote(id="n", created_at="2026-11-01T00:00:00Z", author="Claude", author_kind="claude", title="t",
+                         body="b", evidence=[])
+        await Repo(db, await db.scalar(select(User.id))).save_note(note)
+        await db.commit()
     filled = {name for name, n in (await harness.row_counts()).items() if n}
     assert filled == set(counts) - {"analyses"}         # analyses are covered with the demo lifter
     assert (await browser.post("/api/auth/disconnect")).status_code == 204

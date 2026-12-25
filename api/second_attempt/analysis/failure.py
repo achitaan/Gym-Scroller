@@ -7,7 +7,7 @@ written down here so that they can be read and disputed.
 """
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -45,6 +45,13 @@ SECOND_DIP_FRACTION = 0.25         # share of peak speed regained and lost again
 STAYED_SLOW = 0.2           # the bar won back less than a fifth of the speed it had lost
 MIN_FATIGUE_REPS = 3               # two reps cannot show a trend
 STALL_WEIGHT = 0.75                # a stop shows WHERE, which alone does not prove WHY
+SAME_PLACE = 12.0                  # % of the way up; closer than this, two reps were slowest in the same place
+APPROACH = 20.0                    # % of the way up over which a bar slows before any sticking point
+# A measured fact about the judged rep that does not fit how an explanation works takes this share off its support.
+# Small, because one camera sees the order of events and not their cause. Two kinds of counter-evidence are listed and
+# take nothing off: earlier reps that passed, because they were done fresher, and a steady slowdown, because it already
+# raises the support of its own explanation. ``python -m eval.causes`` compares the ranking with and without it.
+COUNTER_SHARE = 0.25
 
 TITLES = {
     FailurePattern.grind_sticking: "The bar slows down at a sticking point",
@@ -71,6 +78,12 @@ class Case:
         (self.evidence if support > 0 else self.against).append(note)
         self.support = 1 - (1 - self.support) * (1 - max(support, 0.0))     # independent pieces add up below 1
 
+    def counter(self, text: str, value: Measure | None = None, ref: str | None = None, *, misfit: bool = False) -> None:
+        """Speaks against the explanation. Call it after every ``add``, so that a misfit weighs on all of them."""
+        self.against.append(Evidence(text=text, source="video", ref=ref, value=value))
+        if misfit:
+            self.support *= 1 - COUNTER_SHARE
+
 
 def ramp(x: float, limits: tuple[float, float]) -> float:
     return float(np.clip((x - limits[0]) / (limits[1] - limits[0]), 0, 1))
@@ -91,19 +104,24 @@ def explain(lift: Lift, trajectory: Trajectory, reps: list[Rep], metrics: SetMet
         return FailureAnalysis(hypotheses=[_hypothesis(case, 1.0)], summary=text, limits=limits)
 
     failed = subject.outcome == RepOutcome.failed
+    # Where the judged rep fell behind. Only within one set: a rep of another day may be slower because of its load.
+    behind = comparison.diverges_at if comparison and best and comparison.diverges_at.value is not None else None
     cases = [
-        _sticking(lift, trajectory, subject, reps, failed),
-        _fatigue(trajectory, subject, reps, metrics, failed),
-        _drift(lift, subject, best),
-        _hips(lift, subject, best),
-        _range(trajectory, reps),
-        _load(load_kg, history),
+        _sticking(lift, trajectory, subject, best, reps, metrics, behind, failed),
+        _fatigue(subject, best, reps, metrics, behind, failed),
+        _drift(lift, trajectory, subject, best, reps, behind, failed),
+        _hips(lift, subject, best, reps, failed),
+        _range(trajectory, reps, metrics),
+        _load(load_kg, history, subject, reps, failed),
     ]
     if best is None:
         limits.append("There is no second rep to compare with, so drift and lean could not be judged.")
     unclear = any(r.outcome == RepOutcome.uncertain for r in reps)
-    doubt = _doubt(subject, metrics, trajectory, blocking, max(c.support for c in cases), failed)
+    doubt = _doubt(subject, metrics, trajectory, blocking, max(cases, key=lambda c: c.support), failed)
     ranked = sorted([c for c in cases if c.support > 0.02] + [doubt], key=lambda c: (-c.support, c is not doubt))
+    if failed and ranked[0].pattern == FailurePattern.grind_sticking:       # eval/results/causes.md
+        limits.append("After a miss, a sticking point comes out on top too often. In our simulations it also led in "
+                      "most sets that were missed through fatigue.")
     total = sum(c.support for c in ranked)
     hypotheses = [_hypothesis(c, c.support / total) for c in ranked]
     return FailureAnalysis(hypotheses=hypotheses, limits=limits,
@@ -139,7 +157,18 @@ def _region(lift: Lift, height: float) -> str:
     return "above the knees, where your hips have to finish straightening"
 
 
-def _sticking(lift: Lift, trajectory: Trajectory, subject: Rep, reps: list[Rep], failed: bool) -> Case:
+def _speeds(reps: list[Rep]) -> list[float]:
+    return [r.mean_velocity.value for r in reps
+            if r.outcome == RepOutcome.completed and r.mean_velocity.value is not None]
+
+
+def _clear_loss(metrics: SetMetrics) -> bool:
+    loss = metrics.velocity_loss
+    return loss.value is not None and (loss.sigma is None or loss.value > 2 * loss.sigma)
+
+
+def _sticking(lift: Lift, trajectory: Trajectory, subject: Rep, best: Rep | None, reps: list[Rep],
+              metrics: SetMetrics, behind: Measure | None, failed: bool) -> Case:
     height = subject.sticking_height
     ref = f"rep:{subject.index}"
     if height.value is None:
@@ -176,14 +205,30 @@ def _sticking(lift: Lift, trajectory: Trajectory, subject: Rep, reps: list[Rep],
               if r is not subject and r.outcome == RepOutcome.completed and r.sticking_height.value is not None]
     if len(others) >= 2 and case.support > 0:
         typical = float(np.median(others))
-        if abs(typical - height.value) <= 12:
+        if abs(typical - height.value) <= SAME_PLACE:
             case.add(0.25, f"Your other reps slow down in the same place, around {typical:.0f}%.")
         else:
             case.add(0, f"Your other reps slow down elsewhere, around {typical:.0f}%.")
+    if behind and height.value - behind.value > max(APPROACH, 2 * np.hypot(height.sigma or 0, behind.sigma or 0)):
+        case.counter(f"Rep {subject.index} was already slower than rep {best.index} at {behind.value:.0f}% of the way "
+                     "up, long before the sticking point.", behind, ref, misfit=True)
+    passed = best.sticking_height.value if failed and best else None
+    if passed is not None and abs(passed - height.value) <= SAME_PLACE:
+        speed = best.sticking_velocity
+        case.counter(f"Rep {best.index} was slowest at the same height and still passed"
+                     + (f", at {speed.value:.2f} m/s." if speed.value is not None else ".")
+                     + f" So the position alone did not stop rep {subject.index}.",
+                     speed if speed.value is not None else None, f"rep:{best.index}")
+    speeds = _speeds(reps)
+    if len(speeds) >= MIN_FATIGUE_REPS and max(np.diff(speeds)) < 0 and _clear_loss(metrics) \
+            and metrics.velocity_loss.value > LOSS_RAMP[0]:
+        case.counter(f"Every completed rep was slower than the one before: {', '.join(f'{s:.2f}' for s in speeds)} "
+                     "m/s. One weak position alone does not explain that.", metrics.velocity_loss)
     return case
 
 
-def _fatigue(trajectory: Trajectory, subject: Rep, reps: list[Rep], metrics: SetMetrics, failed: bool) -> Case:
+def _fatigue(subject: Rep, best: Rep | None, reps: list[Rep], metrics: SetMetrics, behind: Measure | None,
+             failed: bool) -> Case:
     case = Case(FailurePattern.fatigue_decay, "Your last completed rep was slower than your fastest. "
                 "That fits fatigue building up in the set more than one weak position.")
     done = [r for r in reps if r.outcome == RepOutcome.completed]
@@ -193,10 +238,10 @@ def _fatigue(trajectory: Trajectory, subject: Rep, reps: list[Rep], metrics: Set
     if len(done) + failed < MIN_FATIGUE_REPS:
         case.add(0, "There are too few reps to show a trend.")
         return case
-    clear = loss.sigma is None or loss.value > 2 * loss.sigma
+    clear = _clear_loss(metrics)
     text = f"The last completed rep was {loss.value:.0f}% slower than your fastest."
     case.add(0.85 * ramp(loss.value, LOSS_RAMP) if clear else 0, text, loss)
-    speeds = [r.mean_velocity.value for r in done if r.mean_velocity.value is not None]
+    speeds = _speeds(reps)
     if len(speeds) >= 3 and clear:
         falling = float(np.mean(np.diff(speeds) < 0))
         if falling >= 0.75:
@@ -204,10 +249,22 @@ def _fatigue(trajectory: Trajectory, subject: Rep, reps: list[Rep], metrics: Set
                      "Speed fell steadily: " + ", ".join(f"{s:.2f}" for s in speeds) + " m/s.")
         elif falling < 0.5:
             case.add(0, "Speed went up and down between reps instead of falling steadily.")
+    if behind and behind.value - 2 * (behind.sigma or 0) > APPROACH:
+        case.counter(f"Rep {subject.index} was not clearly slower than rep {best.index} until about "
+                     f"{behind.value:.0f}% of the way up. Tiredness usually slows a rep from the start.", behind,
+                     f"rep:{subject.index}", misfit=True)
     return case
 
 
-def _drift(lift: Lift, subject: Rep, best: Rep | None) -> Case:
+def _sideways(trajectory: Trajectory, rep: Rep, full: float) -> tuple[np.ndarray, np.ndarray]:
+    """Height as % of a full rep, and how far the bar is from where the rep began, in metres."""
+    a, b = rep_indices(trajectory, rep)
+    y, x = np.asarray(trajectory.y_m[a:b + 1]), np.asarray(trajectory.x_m[a:b + 1])
+    return 100 * np.maximum.accumulate(y - y[0]) / full, x - x[0]
+
+
+def _drift(lift: Lift, trajectory: Trajectory, subject: Rep, best: Rep | None, reps: list[Rep],
+           behind: Measure | None, failed: bool) -> Case:
     why = {Lift.squat: "forward or back than in your best rep. That can shift the load toward your toes or heels.",
            Lift.bench: "toward your head or feet than in your best rep. That changes the lever at your shoulder, for "
                        "better or worse depending on the direction.",
@@ -220,12 +277,36 @@ def _drift(lift: Lift, subject: Rep, best: Rep | None) -> Case:
     noise = float(np.hypot(subject.path_deviation.sigma or 0, best.path_deviation.sigma or 0))
     text = (f"Horizontal travel was {100 * subject.path_deviation.value:.1f} cm in rep {subject.index} and "
             f"{100 * best.path_deviation.value:.1f} cm in rep {best.index}.")
-    case.add(0.8 * ramp(extra, DRIFT_RAMP) if extra > 2 * noise else 0, text, subject.path_deviation,
-             f"rep:{subject.index}")
+    ref = f"rep:{subject.index}"
+    case.add(0.8 * ramp(extra, DRIFT_RAMP) if extra > 2 * noise else 0, text, subject.path_deviation, ref)
+    if not case.support or best.rom.value is None:
+        return case
+    height, there = _sideways(trajectory, subject, best.rom.value)
+    apart = np.abs(there - np.interp(height, *_sideways(trajectory, best, best.rom.value)))
+    left = float(height[np.argmax(apart > DRIFT_RAMP[0])]) if apart.max() > DRIFT_RAMP[0] else None
+    if behind and left is not None and left - behind.value > max(5.0, 2 * (behind.sigma or 0)):
+        case.counter(f"The slowdown came first. Rep {subject.index} was slower than rep {best.index} from "
+                     f"{behind.value:.0f}% of the way up, and its path left that of rep {best.index} only at "
+                     f"{left:.0f}%.", behind, ref, misfit=True)
+    if failed and apart[-1] < DRIFT_RAMP[0]:
+        case.counter(f"Where rep {subject.index} stopped, the bar was back within {100 * DRIFT_RAMP[0]:.1f} cm of the "
+                     f"path of rep {best.index}.", ref=ref, misfit=True)
+    if failed:
+        _passed_too(case, reps, best, lambda r: r.path_deviation, subject.path_deviation.value - 2 * noise,
+                    lambda m: f"drifted {100 * m.value:.1f} cm")
     return case
 
 
-def _hips(lift: Lift, subject: Rep, best: Rep | None) -> Case:
+def _passed_too(case: Case, reps: list[Rep], best: Rep, of: Callable[[Rep], Measure | None], enough: float,
+                words: Callable[[Measure], str]) -> None:
+    """A completed rep of this set that did the same and still passed."""
+    for r in reps:
+        m = of(r)
+        if r is not best and r.outcome == RepOutcome.completed and m and m.value is not None and m.value >= enough:
+            return case.counter(f"Rep {r.index} {words(m)} and still passed.", m, f"rep:{r.index}")
+
+
+def _hips(lift: Lift, subject: Rep, best: Rep | None, reps: list[Rep], failed: bool) -> Case:
     case = Case(FailurePattern.hips_rise_first, "Your torso leaned further forward at the slowest point than in "
                 "your best rep. That often means the hips came up faster than the chest, which puts more of the work "
                 "on your hips and back. The clip measures the lean, not why it happened.")
@@ -240,14 +321,16 @@ def _hips(lift: Lift, subject: Rep, best: Rep | None) -> Case:
     text = (f"At the slowest point your torso leaned {now.value:.0f} degrees from vertical in rep {subject.index} "
             f"and {then.value:.0f} in rep {best.index} (2D estimate).")
     case.add(0.8 * ramp(extra, TORSO_RAMP) if extra > 2 * scatter else 0, text, now, f"rep:{subject.index}")
-    if case.support and abs((subject.sticking_height.value or 0) - (best.sticking_height.value or 0)) > 12:
+    if case.support and abs((subject.sticking_height.value or 0) - (best.sticking_height.value or 0)) > SAME_PLACE:
         case.support *= 0.5
-        case.against.append(Evidence(
-            text="The two reps were slowest at different heights, and lean changes with height.", source="video"))
+        case.counter("The two reps were slowest at different heights, and lean changes with height.")
+    if case.support and failed:
+        _passed_too(case, reps, best, lambda r: r.angles_at_sticking.get("torso"), now.value - 2 * scatter,
+                    lambda m: f"leaned {m.value:.0f} degrees at its slowest point")
     return case
 
 
-def _range(trajectory: Trajectory, reps: list[Rep]) -> Case:
+def _range(trajectory: Trajectory, reps: list[Rep], metrics: SetMetrics) -> Case:
     case = Case(FailurePattern.short_rom, "The completed reps got shorter, at the bottom or at lockout. "
                 "That often happens when a position gets too hard.")
     y, _ = height_and_velocity(trajectory)
@@ -262,10 +345,13 @@ def _range(trajectory: Trajectory, reps: list[Rep]) -> Case:
     text = (f"The last completed rep covered {change:.0f}% less range than the first ones." if change >= 1
             else "Range stayed the same from the first to the last completed rep.")
     case.add(0.8 * ramp(change, ROM_RAMP), text)
+    if case.support and metrics.velocity_loss.value is not None and not _clear_loss(metrics):
+        case.counter("The shorter reps were not clearly slower, so nothing shows that a position got too hard.",
+                     metrics.velocity_loss, misfit=True)
     return case
 
 
-def _load(load_kg: float | None, history: list[SimilarSet]) -> Case:
+def _load(load_kg: float | None, history: list[SimilarSet], subject: Rep, reps: list[Rep], failed: bool) -> Case:
     case = Case(FailurePattern.load_jump, "This load is well above what your log shows for similar sets.")
     logged = [s for s in history if s.set.weight_kg and s.set.reps]
     if not load_kg or not logged:
@@ -276,16 +362,19 @@ def _load(load_kg: float | None, history: list[SimilarSet]) -> Case:
             f"on {top.day:%d %b %Y}." if jump >= 1 else
             f"You have already logged {top.set.weight_kg:g} kg x {top.set.reps} on {top.day:%d %b %Y}.")
     case.add(0.7 * ramp(jump, JUMP_RAMP), text, ref=f"workout:{top.workout_id}", source="hevy")
+    made = sum(r.outcome == RepOutcome.completed and r.index < subject.index for r in reps)
+    if case.support and failed and made:
+        case.counter(f"You made {made} rep{'s' * (made != 1)} with this load before the miss, so the weight was within "
+                     "your strength when you were fresh.")
     return case
 
 
-def _doubt(subject: Rep, metrics: SetMetrics, trajectory: Trajectory, blocking, strongest: float,
-           failed: bool) -> Case:
+def _doubt(subject: Rep, metrics: SetMetrics, trajectory: Trajectory, blocking, lead: Case, failed: bool) -> Case:
     case = Case(FailurePattern.inconclusive, "The evidence does not point clearly to one cause. "
                 "Film the next hard set from the side before you change anything.", support=BASE_DOUBT)
     if blocking:
         case.add(0.99, blocking[0].message)
-        case.support = max(case.support, strongest + 0.1)
+        case.support = max(case.support, lead.support + 0.1)
         return case
     if metrics.tracking_coverage < LOW_COVERAGE:
         case.add(0.4, f"The bar was visible in only {100 * metrics.tracking_coverage:.0f}% of frames.")
@@ -297,8 +386,9 @@ def _doubt(subject: Rep, metrics: SetMetrics, trajectory: Trajectory, blocking, 
         case.add(0.25, f"It is not certain that rep {subject.index} was missed.")
     if not case.evidence:
         case.evidence.append(Evidence(source="video", text=(
-            "One set is a small sample, even when nothing in it contradicts the leading explanation."
-            if strongest > BASE_DOUBT else "Nothing in this set stands out clearly.")))
+            "Nothing in this set stands out clearly." if lead.support <= BASE_DOUBT else
+            "One set is a small sample, and some of it speaks against the leading explanation." if lead.against else
+            "One set is a small sample, even when nothing in it contradicts the leading explanation.")))
     return case
 
 

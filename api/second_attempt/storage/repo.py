@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import delete, func, select
@@ -11,6 +11,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..contracts import (
+    AiConnection,
     BodyWeight,
     CoachNote,
     ExerciseTemplate,
@@ -21,11 +22,17 @@ from ..contracts import (
     SetAnalysis,
     Workout,
 )
+from ..intelligence.calls import CallRecord
 from .models import (
+    AiClientRow,
+    AiConnectionRow,
+    AiRequestRow,
+    AiTokenRow,
     AnalysisRow,
     Base,
     BodyWeightRow,
     BrowserSession,
+    CallRow,
     CoachNoteRow,
     ExperimentRow,
     ProposalRow,
@@ -35,6 +42,9 @@ from .models import (
     WorkoutRow,
 )
 
+UNUSED_CLIENT_LIFETIME = timedelta(days=7)
+MAX_UNUSED_CLIENTS = 10_000     # some 40 MB
+_UNUSED_CLIENT = ~select(AiConnectionRow).where(AiConnectionRow.client_id == AiClientRow.id).exists()
 BATCH = 500     # keeps multi-row inserts below SQLite's and asyncpg's bound-parameter limits
 
 
@@ -46,11 +56,14 @@ class Repo:
         return await self.db.get(User, self.user_id, populate_existing=True)
 
     # ---------- workouts ----------
-    async def workouts(self, limit: int | None = None, before: datetime | None = None) -> list[Workout]:
+    async def workouts(self, limit: int | None = None, before: datetime | None = None,
+                       since: datetime | None = None) -> list[Workout]:
         query = (select(WorkoutRow.doc).where(WorkoutRow.user_id == self.user_id)
                  .order_by(WorkoutRow.start_time.desc(), WorkoutRow.id))
         if before:
             query = query.where(WorkoutRow.start_time < before)
+        if since:
+            query = query.where(WorkoutRow.start_time >= since)
         if limit:
             query = query.limit(limit)
         return [Workout.model_validate(doc) for doc in await self.db.scalars(query)]
@@ -60,8 +73,7 @@ class Repo:
         return Workout.model_validate(row.doc) if row else None
 
     async def workout_count(self) -> int:
-        query = select(func.count()).select_from(WorkoutRow).where(WorkoutRow.user_id == self.user_id)
-        return await self.db.scalar(query) or 0
+        return await self._count(WorkoutRow)
 
     async def oldest_start(self) -> datetime | None:
         return await self.db.scalar(select(func.min(WorkoutRow.start_time)).where(WorkoutRow.user_id == self.user_id))
@@ -132,6 +144,9 @@ class Repo:
         await self._upsert(AnalysisRow, [{"id": analysis.id, "created_at": analysis.created_at,
                                           "lift": analysis.lift.value, "doc": analysis.model_dump(mode="json")}])
 
+    async def analysis_count(self) -> int:
+        return await self._count(AnalysisRow)
+
     async def delete_analysis(self, analysis_id: str) -> bool:
         return await self._delete(AnalysisRow, analysis_id)
 
@@ -146,6 +161,12 @@ class Repo:
     async def save_experiment(self, experiment: Experiment) -> None:
         await self._save_dated(ExperimentRow, experiment)
 
+    async def experiment_count(self) -> int:
+        return await self._count(ExperimentRow)
+
+    async def delete_experiments(self, ids: Iterable[str]) -> None:
+        await self._delete_all(ExperimentRow, ids)
+
     async def proposals(self) -> list[RoutineProposal]:
         return [RoutineProposal.model_validate(doc) for doc in await self._newest(ProposalRow)]
 
@@ -155,6 +176,12 @@ class Repo:
 
     async def save_proposal(self, proposal: RoutineProposal) -> None:
         await self._save_dated(ProposalRow, proposal)
+
+    async def proposal_count(self) -> int:
+        return await self._count(ProposalRow)
+
+    async def delete_proposals(self, ids: Iterable[str]) -> None:
+        await self._delete_all(ProposalRow, ids)
 
     # ---------- notes by the user's AI app ----------
     async def notes(self) -> list[CoachNote]:
@@ -166,21 +193,58 @@ class Repo:
     async def delete_note(self, note_id: str) -> bool:
         return await self._delete(CoachNoteRow, note_id)
 
+    async def connections(self) -> list[AiConnection]:
+        rows = await self.db.scalars(select(AiConnectionRow).where(AiConnectionRow.user_id == self.user_id)
+                                     .order_by(AiConnectionRow.created_at.desc(), AiConnectionRow.id))
+        return [AiConnection.model_validate(row, from_attributes=True) for row in rows]
+
+    # ---------- calls ----------
+    async def calls(self, since: datetime | None = None) -> list[CallRecord]:
+        return [CallRecord.model_validate(doc) for doc in await self._newest(CallRow, since)]
+
+    async def call(self, call_id: str) -> CallRecord | None:
+        """Locks the row until the commit: the lifter and an AI app may give their numbers at the same moment."""
+        row = await self._row(CallRow, call_id, lock=True)
+        return CallRecord.model_validate(row.doc) if row else None
+
+    async def save_call(self, call: CallRecord) -> None:
+        await self._save_dated(CallRow, call)
+
+    async def delete_calls(self, ids: Iterable[str]) -> None:
+        await self._delete_all(CallRow, ids)
+
+    async def trim_calls(self, keep: int, before: datetime) -> None:
+        """Deletes the oldest calls beyond the newest ``keep``, but none made since ``before``."""
+        kept = (select(CallRow.id).where(CallRow.user_id == self.user_id)
+                .order_by(CallRow.created_at.desc(), CallRow.id).limit(keep))
+        await self.db.execute(delete(CallRow).where(
+            CallRow.user_id == self.user_id, CallRow.created_at < before, CallRow.id.not_in(kept)))
+
     # ---------- helpers ----------
-    async def _row(self, table: type[Base], row_id: str) -> Any | None:
-        return await self.db.get(table, (self.user_id, row_id), populate_existing=True)
+    async def _row(self, table: type[Base], row_id: str, lock: bool = False) -> Any | None:
+        if "\0" in row_id:       # nothing has such an id, and PostgreSQL would answer with an error
+            return None
+        return await self.db.get(table, (self.user_id, row_id), populate_existing=True, with_for_update=lock or None)
 
-    async def _newest(self, table: Any) -> Sequence[dict[str, Any]]:
-        return (await self.db.scalars(select(table.doc).where(table.user_id == self.user_id)
-                                      .order_by(table.created_at.desc(), table.id))).all()
+    async def _newest(self, table: Any, since: datetime | None = None) -> Sequence[dict[str, Any]]:
+        query = select(table.doc).where(table.user_id == self.user_id).order_by(table.created_at.desc(), table.id)
+        return (await self.db.scalars(query.where(table.created_at >= since) if since else query)).all()
 
-    async def _save_dated(self, table: type[Base], item: Experiment | RoutineProposal | CoachNote) -> None:
+    async def _count(self, table: Any) -> int:
+        return await self.db.scalar(select(func.count()).select_from(table).where(table.user_id == self.user_id)) or 0
+
+    async def _save_dated(self, table: type[Base], item: Experiment | RoutineProposal | CoachNote | CallRecord) -> None:
         await self._upsert(table, [{"id": item.id, "created_at": item.created_at, "doc": item.model_dump(mode="json")}])
 
     async def _clear(self, table: Any) -> None:
         await self.db.execute(delete(table).where(table.user_id == self.user_id))
 
+    async def _delete_all(self, table: Any, ids: Iterable[str]) -> None:
+        await self.db.execute(delete(table).where(table.user_id == self.user_id, table.id.in_(list(ids))))
+
     async def _delete(self, table: Any, row_id: str) -> bool:
+        if "\0" in row_id:
+            return False
         result = await self.db.execute(delete(table).where(table.user_id == self.user_id, table.id == row_id))
         return result.rowcount > 0
 
@@ -201,4 +265,23 @@ async def purge_user(db: AsyncSession, user_id: str) -> None:
 
 async def purge_expired(db: AsyncSession, now: datetime) -> None:
     await db.execute(delete(User).where(User.is_demo.is_(True), User.expires_at < now))
-    await db.execute(delete(BrowserSession).where(BrowserSession.expires_at < now))
+    for table in (BrowserSession, AiRequestRow, AiTokenRow):
+        await db.execute(delete(table).where(table.expires_at < now))
+    # An AI app that let its last token expire has to ask again, so nothing is connected any more.
+    await db.execute(delete(AiConnectionRow).where(
+        ~select(AiTokenRow).where(AiTokenRow.connection_id == AiConnectionRow.id).exists()))
+    await db.execute(delete(AiClientRow).where(
+        AiClientRow.created_at < now - UNUSED_CLIENT_LIFETIME, _UNUSED_CLIENT,
+        ~select(AiRequestRow).where(AiRequestRow.client_id == AiClientRow.id).exists()))
+
+
+async def forget_unused_clients(db: AsyncSession) -> None:
+    """Anyone may register an app, from as many addresses as they have. Over the limit, the oldest make room."""
+    newest_too_many = await db.scalar(select(AiClientRow.created_at).where(_UNUSED_CLIENT)
+                                      .order_by(AiClientRow.created_at.desc()).offset(MAX_UNUSED_CLIENTS).limit(1))
+    if newest_too_many:
+        # Locked ones are being connected or deleted right now, and waiting for them could end in a deadlock.
+        too_many = (select(AiClientRow.id).where(AiClientRow.created_at <= newest_too_many, _UNUSED_CLIENT)
+                    .with_for_update(skip_locked=True))
+        await db.execute(delete(AiClientRow).where(AiClientRow.id.in_(too_many))
+                         .execution_options(synchronize_session=False))

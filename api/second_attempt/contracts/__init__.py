@@ -366,6 +366,7 @@ class LiftProgress(Contract):
     verdict: TrendVerdict
     verdict_reason: str
     change_points: list[date] = []
+    change_words: list[str] = []          # which way the trend turned at each change point: "from rising to level"
     missed_sets: int = 0
 
 
@@ -467,6 +468,8 @@ class Experiment(Contract):
     is_demo: bool = False
     created_at: datetime
     suggested_by: str | None = None       # as in RoutineProposal
+    suggested_reason: str | None = None   # that app's own words, never mixed into ours
+    takes: str | None = None              # how long at the logged pace, as designed; None when the log cannot say
 
 
 class Attempt(Contract):
@@ -484,7 +487,16 @@ class MeetRequest(Contract):
     increment_kg: float = 2.5
     overrides_kg: dict[Lift, list[float]] = {}      # user-typed attempts to evaluate
     missed_openers: dict[Lift, int] = {}            # live "what now?" replan
+    miss_reasons: dict[Lift, Literal["strength", "technical"]] = {}  # why; without an answer strength is assumed
     simulations: int = Field(default=20000, ge=1000, le=100000)
+
+
+class Fork(Contract):
+    """What to take after an attempt, for both of its results. These chances count that result, ``attempts`` do not."""
+    lift: Lift
+    after: Literal[1, 2]
+    if_made: Attempt
+    if_missed: Attempt
 
 
 class MeetPlan(Contract):
@@ -499,6 +511,7 @@ class MeetPlan(Contract):
     strength: dict[Lift, Measure]
     assumptions: list[str]
     missing_lifts: list[Lift]
+    forks: list[Fork] = []                           # one for every planned attempt that another one follows
 
 
 class Recommendation(Contract):
@@ -522,6 +535,105 @@ class CoachBrief(Contract):
     data_window_days: int
     workouts_considered: int
     steps: list[str]                      # agent trace: what was looked at, in order
+
+
+# ---------- the call: who knows this lifter best ----------
+class Caller(Contract):
+    by: Literal["you", "app", "ai"]
+    name: str | None = None               # an AI app's own name, for display only, else None
+    id: str | None = None                 # what tells AI apps apart, whatever they call themselves
+    address: str | None = None            # where that app returns to after signing in
+
+
+class CallGuess(Contract):
+    """One caller's chance that the lifter makes the set. Given once and never changed."""
+    caller: Caller
+    p_make: Annotated[float, Field(ge=0.01, le=0.99)]
+    given_at: datetime
+    reason: str | None = None             # an AI app's own words, or what weakens the app's number
+    estimate: Measure | None = None       # app only: the lifter's max as estimated when the call was made
+    needs_kg: float | None = None         # app only: the max this set asks for
+    counts: bool = True                   # False when the workout that settled the call had already begun
+
+
+class Call(Contract):
+    """A set the lifter plans, and who said what about it. Settled from the Hevy log.
+
+    While the lifter's own number is missing, ``guesses`` stays empty and ``called`` only says who has a number.
+    """
+    id: str
+    created_at: datetime
+    lift: Lift
+    weight_kg: float
+    reps: int
+    status: Literal["open", "made", "missed", "void"]
+    needs_your_number: bool
+    called: list[Caller]
+    guesses: list[CallGuess] = []
+    app_declines: str | None = None       # why the app takes no part; None when it does
+    closest: list[Caller] = []            # once settled; more than one on a tie
+    workout_id: str | None = None         # the workout that settled it
+    settled_on: datetime | None = None
+    settled_set: LoggedSet | None = None  # the set that decided it
+    note: str | None = None               # why it counts the way it does, when that is not plain
+    open_until: datetime
+    is_demo: bool = False
+
+
+class CallDuel(Contract):
+    """Two callers compared on the calls both of them made in time, and on no others."""
+    a: Caller
+    b: Caller
+    calls: int
+    a_off: float | None                   # points from 0 to 100, lower is better; None before there are enough calls
+    b_off: float | None
+    closer: Caller | None                 # None while luck could explain the difference
+    reading: str
+
+
+class RecentTopSet(Contract):
+    lift: Lift
+    weight_kg: float
+    reps: int
+    day: date
+
+
+class CallBoard(Contract):
+    calls: list[Call]                     # newest first
+    duels: list[CallDuel]
+    recent_sets: list[RecentTopSet]       # starting values for a new call: what the lifter lifted, never more
+    days_to_settle: int
+    enough_calls: int                     # shared settled calls needed before two callers are compared
+
+
+class ReplayedSet(Contract):
+    day: date
+    lift: Lift
+    weight_kg: float
+    reps: int
+    p_make: Unit01
+    made: bool
+
+
+class ReplayBin(Contract):
+    low: Unit01
+    high: Unit01
+    said: Unit01                          # mean chance given to the sets in this row
+    sets: int
+    made: int
+
+
+class CallReplay(Contract):
+    """How the app would have called heavy sets already in the log, each from the sessions before it."""
+    sets: int
+    made: int
+    since: date | None
+    capped: bool                          # older sets were left out
+    reading: str
+    bins: list[ReplayBin]                 # empty when there is too little to judge the app by
+    misses: list[ReplayedSet]             # newest first
+    against_the_odds: list[ReplayedSet]   # made although the app gave them less than an even chance
+    limits: list[str]
 
 
 # ---------- account ----------
@@ -578,6 +690,7 @@ class CoachNote(Contract):
     created_at: datetime
     author: str                           # app_name of the connection that wrote it
     author_kind: AiKind
+    connection_id: str = ""               # the connection that wrote it, the only one that may correct it
     title: str
     body: str
     evidence: list[Evidence]
