@@ -46,6 +46,32 @@ async def test_connect(harness):
     assert "access-1" not in row.access_token and "refresh-1" not in row.refresh_token
 
 
+async def test_body_weight_can_be_allowed_later_and_taken_back(harness):
+    """Neither may cost the user what is stored about them."""
+    harness.hevy.workouts["u1"] = data.history(3, datetime.now(UTC))
+    harness.hevy.weights["u1"] = [data.body_measurement("2026-12-01", 90)]
+    browser = harness.browser()
+    await browser.connect(harness.hevy, "u1")
+    await browser.post("/api/sync")
+
+    async def stored():
+        mine = (await browser.get("/api/me/export")).json()
+        return len(mine["workouts"]), len(mine["body_weights"]), mine["account"]["body_measurements_consent"]
+
+    assert await stored() == (3, 0, False)
+    started = await browser.get("/api/auth/hevy/start?measurements=1")
+    harness.hevy.codes["again"] = "u1"
+    state = parse_qs(urlsplit(started.headers["location"]).query)["state"][0]
+    await browser.get("/api/auth/hevy/callback", params={"code": "again", "state": state})
+    browser.headers["X-CSRF-Token"] = (await browser.get("/api/session")).json()["csrf_token"]
+    await browser.post("/api/sync")
+    assert await stored() == (3, 1, True)
+    assert (await browser.patch("/api/me", json={"body_measurements_consent": True})).status_code == 422
+    stopped = await browser.patch("/api/me", json={"body_measurements_consent": False})
+    assert not stopped.json()["body_measurements_consent"]
+    await browser.post("/api/sync")
+    assert await stored() == (3, 0, False)
+
 async def test_state_must_match_this_browser(harness):
     victim, attacker = harness.browser(), harness.browser()
     started = await attacker.get("/api/auth/hevy/start")

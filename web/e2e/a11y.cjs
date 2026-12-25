@@ -39,6 +39,8 @@ const SCREENS = [
   { name: "today", path: "/", ready: ".lifts" },
   { name: "today-details", path: "/", ready: ".log li", act: openDetails },
   { name: "today-error", path: "/", ready: ".notice-error", before: failing(/\/api\/(coach|progress|workouts)/) },
+  { name: "today-empty", path: "/", ready: "text=Your Hevy log is empty", before: (p) => patchSession(p, { workout_count: 0, last_sync_at: new Date().toISOString() }) },
+  { name: "today-other", path: "/", ready: ".logged svg", before: noBarbell },
   { name: "lift", path: "/lift/squat", ready: ".lift-cols .table" },
   { name: "lift-empty", path: "/lift/bench", ready: ".notice", before: (p) => p.route("**/api/progress", async (r) => {
     const all = await (await r.fetch()).json();
@@ -46,6 +48,7 @@ const SCREENS = [
   }) },
   { name: "film", path: "/film", ready: "h1" },
   { name: "analysis", path: "/film/demo-analysis", ready: "h1" },
+  { name: "example", path: "/film/example", ready: ".stage-key", act: openDetails },
   { name: "analysis-details", path: "/film/demo-analysis", ready: "h1", act: openDetails },
   { name: "analysis-sound", path: "/film/demo-analysis", ready: ".hear", act: async (p) => { await button(p, "Hear the bar").click(); await p.getByText("Sound is on.").waitFor(); await button(p, "Hear both").click(); await p.locator(".hear-both [data-on]").waitFor(); } },
   { name: "analysis-missing", path: "/film/no-such-set", ready: ".notice, h1" },
@@ -61,6 +64,11 @@ const SCREENS = [
     await p.locator(".diff").waitFor();
     await openDetails(p);
   } },
+  { name: "test-cautions", path: () => `/tests/${draft}`, ready: ".protocol .notice", before: withServerWords },
+  { name: "test-placed", path: () => `/tests/${draft}`, ready: ".placed", before: withServerWords, act: async (p) => {
+    await button(p, "Put it in another routine").click();
+    await p.locator(".pick input:disabled").waitFor();
+  } },
   { name: "calls", path: "/calls?lift=deadlift", ready: ".call-reveal", act: openDetails },
   { name: "calls-empty", path: "/calls", ready: ".call-new", before: (p) => p.route("**/api/calls", async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), calls: [], duels: [], recent_sets: [] } })) },
   { name: "calls-error", path: "/calls", ready: ".notice-error", before: failing("**/api/calls") },
@@ -74,6 +82,7 @@ const SCREENS = [
   } },
   { name: "coach-local", path: "/coach", ready: ".connect-off" },
   { name: "coach-public", path: "/coach", ready: ".connect", before: (p) => withAi(p, { connections: [], notes: [] }) },
+  { name: "coach-unfilmed", path: "/coach", ready: ".questions", before: (p) => p.route("**/api/ai", async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), filmed_sets: 0 } })) },
   { name: "coach-connected", path: "/coach", ready: ".note", before: withAi, act: async (p) => { await p.locator(".suggested").waitFor(); await openDetails(p); await p.locator(".fig").click(); await p.locator(".lit").waitFor(); } },
   { name: "coach-disconnect", path: "/coach", ready: ".note", before: withAi, act: async (p) => { await button(p, /^Disconnect/).click(); await dialog(p); } },
   { name: "today-suggestion", path: "/", ready: ".your-ai a[href='/coach'] svg", before: withAi },
@@ -95,6 +104,31 @@ const SCREENS = [
 ];
 let draft;
 
+/** A log without a barbell squat, bench press or deadlift: one lift by weight, one by reps, one logged once. */
+async function noBarbell(page) {
+  const set = (weight_kg, reps) => ({ index: 0, type: "normal", weight_kg, reps });
+  await page.route("**/api/workouts?*", (r) => r.fulfill({ json: Array.from({ length: 9 }, (_, i) => ({
+    id: `w${i}`, title: "Upper", start_time: new Date(Date.now() - (i * 4 + 1) * 86_400_000).toISOString(), exercises: [
+      { index: 0, template_id: "a", title: "Overhead Press (Dumbbell)", sets: [set(30 - i, 10)] },
+      { index: 1, template_id: "b", title: "Pull Up", sets: [set(null, 10 - (i % 4))] },
+      ...(i ? [] : [{ index: 2, template_id: "c", title: "Seated Leg Press With A Rather Long Custom Name", sets: [set(102.5, 12)] }]),
+    ],
+  })) }));
+  await page.route("**/api/progress", async (r) => {
+    const all = await (await r.fetch()).json();
+    return r.fulfill({ json: all.map((l) => ({ ...l, points: [], fitted: [] })) });
+  });
+}
+
+/** What our server adds to a test once an AI app chose a load, and once the change went into a routine. */
+function withServerWords(page) {
+  return page.route("**/api/experiments", async (r) => {
+    const all = await (await r.fetch()).json();
+    return r.fulfill({ json: all.map((e) => ({ ...e, applied_to: [{ routine_id: "demo-routine-squat", routine_title: "Squat day", exercises: {} }],
+      cautions: ["Nothing in your log of the last 26 weeks says whether 125 kg fits. It is above your estimated squat max of 120 kg."] })) });
+  });
+}
+
 function patchSession(page, patch) {
   return page.route("**/api/session", async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), ...patch } }));
 }
@@ -103,7 +137,7 @@ async function withAi(page, patch = {}) {
   const now = new Date().toISOString();
   const evidence = [{ text: "Rep 4 stopped and came back down.", source: "video", ref: "rep:4", value: { value: 39.4, unit: "%", sigma: 2, basis: "measured" } }];
   const ai = {
-    server_url: "https://a-rather-long-hostname.example.com/mcp", reachable: true, training_kinds: ["claude"],
+    server_url: "https://a-rather-long-hostname.example.com/mcp", reachable: true, training_kinds: ["claude"], filmed_sets: 1,
     connections: [{ id: "c", app_name: "Claude", kind: "claude", returns_to: "claude.ai", shares_training: true, created_at: now, last_used_at: now }],
     notes: [{ id: "n", created_at: now, author: "An app with a rather long name of its own (connector.a-rather-long-hostname.example.com)", author_kind: "other", title: "The grind starts before the miss", body: "It stopped at {1}.\n\nHow deep: {2}.", evidence, lift: "squat", analysis_id: "demo-analysis" }],
     ...patch,

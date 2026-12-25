@@ -6,8 +6,16 @@ import { Button, Notice, Sheet, useToast, useUnits } from "@/ui";
 import { plural } from "@/ui/words";
 import { testQuestion, theApp } from "./coach/appName";
 import { Suggested } from "./coach/Words";
-import { diffRoutine } from "./diff";
+import { diffRoutine, routineFor } from "./diff";
 import { Loaded } from "./shared";
+
+const isThere = (e: unknown) => e instanceof ApiError && e.code === "already_there";
+
+/** What our server found odd about the loads, such as one that nothing in the log supports. Never folded away. */
+export function Cautions({ items }: { items: string[] | undefined }) {
+  if (!items?.length) return null;
+  return <Notice tone="warn" title="Check this first">{items.map((text) => <p key={text}>{text}</p>)}</Notice>;
+}
 
 /** Choose a routine, see the exact edit, then decide. Nothing reaches Hevy before Apply. */
 export function RoutineSheet({ open, onClose, experiment, onApplied }: { open: boolean; onClose: () => void; experiment: Experiment; onApplied: () => void }) {
@@ -23,11 +31,18 @@ function Flow({ experiment, onApplied, onClose }: { experiment: Experiment; onAp
   const templates = useResource("templates", api.templates);
   const [picked, setPicked] = useState<string | null>(null);
   const trainsLift = new Set(templates.data?.filter((t) => t.lift === experiment.lift).map((t) => t.id));
-  const chosen = picked ?? routines.data?.find((r) => r.exercises.some((e) => trainsLift.has(e.template_id)))?.id ?? null;
+  const there = new Set(experiment.applied_to?.map((a) => a.routine_id));
+  const chosen = routineFor(routines.data ?? [], there, trainsLift, picked);
   const [proposal, setProposal] = useState<RoutineProposal | null>(null);
   const propose = useAction(async (routineId: string) => {
-    setProposal(await api.propose({ routine_id: routineId, changes: experiment.changes ?? [], reason: testQuestion(experiment), experiment_id: experiment.id }));
-    invalidate("proposals");
+    try {
+      setProposal(await api.propose({ routine_id: routineId, changes: experiment.changes ?? [], reason: testQuestion(experiment), experiment_id: experiment.id }));
+      invalidate("proposals");
+    } catch (e) {
+      setProposal(null);                                          // back to the list, where the reason shows
+      if (isThere(e)) invalidate("experiments", "routines");      // put there in another tab
+      throw e;
+    }
   });
   if (proposal) {
     return <ProposalReview proposal={proposal} onDone={(status) => (status === "applied" ? onApplied() : onClose())} onRefresh={() => void propose.run(proposal.routine_id)} />;
@@ -43,12 +58,15 @@ function Flow({ experiment, onApplied, onClose }: { experiment: Experiment; onAp
             <legend className="visually-hidden">Routine</legend>
             {xs.map((r) => (
               <label key={r.id}>
-                <input type="radio" name="routine" checked={chosen === r.id} onChange={() => setPicked(r.id)} />
-                <span><strong>{r.title}</strong><span className="quiet">{r.exercises.map((e) => e.title).slice(0, 3).join(", ") || "Empty"}{r.exercises.length > 3 && ` and ${r.exercises.length - 3} more`}</span></span>
+                <input type="radio" name="routine" checked={chosen === r.id} disabled={there.has(r.id)} onChange={() => setPicked(r.id)} />
+                <span><strong>{r.title}</strong><span className="quiet">{there.has(r.id) ? "Has this change already" : r.exercises.map((e) => e.title).slice(0, 3).join(", ") || "Empty"}{!there.has(r.id) && r.exercises.length > 3 && ` and ${r.exercises.length - 3} more`}</span></span>
               </label>
             ))}
           </fieldset>
-          {propose.error && <Notice tone="error" title="This edit does not fit that routine">{propose.error.message}</Notice>}
+          {propose.error && (isThere(propose.error)
+            ? <Notice title="Nothing to add">{propose.error.message}</Notice>
+            : <Notice tone="error" title="This edit does not fit that routine">{propose.error.message}</Notice>)}
+          {xs.every((r) => there.has(r.id)) && <p className="muted">Every routine you have in Hevy has this change already.</p>}
           <Button block disabled={!chosen} busy={propose.busy} onClick={() => chosen && void propose.run(chosen)}>Show me the change</Button>
         </div>
       )}
@@ -60,6 +78,7 @@ export function ProposalReview({ proposal, onDone, onRefresh }: { proposal: Rout
   const { weight } = useUnits();
   const toast = useToast();
   const [stale, setStale] = useState(proposal.status === "stale");
+  const [there, setThere] = useState<string | null>(null);
   const decide = useAction(async (kind: "apply" | "reject") => {
     try {
       const p = kind === "apply" ? await api.applyProposal(proposal.id) : await api.rejectProposal(proposal.id);
@@ -68,8 +87,11 @@ export function ProposalReview({ proposal, onDone, onRefresh }: { proposal: Rout
       toast(p.status === "applied" ? (p.is_demo ? "Applied to the demo routine. Nothing was sent to Hevy." : "Written to your Hevy routine.") : "Your routine stays as it is.");
       onDone?.(p.status);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) return setStale(true);
-      throw e;
+      if (!(e instanceof ApiError)) throw e;
+      if (e.code === "stale") return setStale(true);
+      if (!isThere(e)) throw e;
+      setThere(e.message);
+      invalidate("experiments", "routines");
     }
   });
   const heading = useRef<HTMLHeadingElement>(null);
@@ -104,15 +126,18 @@ export function ProposalReview({ proposal, onDone, onRefresh }: { proposal: Rout
           <ul className={proposal.suggested_by ? "bullets by" : "bullets"}>{proposal.changes.map((c, i) => <li key={i}>{c.rationale}</li>)}</ul>
         </details>
       )}
-      {stale ? (
+      {there ? <Notice title="Nothing to add">{there}</Notice> : stale ? (
         <Notice tone="warn" title="This routine changed in Hevy" actions={onRefresh && <Button size="sm" onClick={() => { setStale(false); onRefresh(); }}>Work out the change again</Button>}>
           It was edited after this change was prepared, so nothing was written. {onRefresh ? "" : proposal.suggested_by ? "Ask for the edit again to see an up to date one." : "Open the test and put it in your routine again to see an up to date edit."}
         </Notice>
       ) : (
-        <div className="decide">
-          <Button busy={decide.busy} onClick={() => void decide.run("apply")}>{proposal.is_demo ? "Apply to demo routine" : "Apply to Hevy"}</Button>
-          <Button variant="secondary" waiting={decide.busy} onClick={() => void decide.run("reject")}>Keep as is</Button>
-        </div>
+        <>
+          <Cautions items={proposal.cautions} />
+          <div className="decide">
+            <Button busy={decide.busy} onClick={() => void decide.run("apply")}>{proposal.is_demo ? "Apply to demo routine" : "Apply to Hevy"}</Button>
+            <Button variant="secondary" waiting={decide.busy} onClick={() => void decide.run("reject")}>Keep as is</Button>
+          </div>
+        </>
       )}
       {decide.error && <Notice tone="error" title="Nothing was written">{decide.error.message}</Notice>}
     </div>

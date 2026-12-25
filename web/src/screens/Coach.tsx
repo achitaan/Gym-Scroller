@@ -59,7 +59,7 @@ function Coach({ ai }: { ai: AiOverview }) {
       <div className="coach-main">
         <Decisions />
         <Notes items={newestFirst(ai.notes)} connected={connected} />
-        <Questions ai={ai} />
+        <Questions ai={ai} filmed={ai.filmed_sets > 0} />
       </div>
       {connected && side}
     </div>
@@ -118,8 +118,8 @@ function Notes({ items, connected }: { items: CoachNote[]; connected: boolean })
   );
 }
 
-function Questions({ ai }: { ai: AiOverview }) {
-  const items = questionsFor(ai);
+function Questions({ ai, filmed }: { ai: AiOverview; filmed: boolean }) {
+  const items = questionsFor(ai, filmed);
   if (!items.length) return null;
   return (
     <section>

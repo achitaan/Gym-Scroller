@@ -12,12 +12,15 @@ import pytest
 import second_attempt
 from second_attempt.analysis import analyse_set
 from second_attempt.analysis.alignment import align
+from second_attempt.analysis.comparison import about_height
+from second_attempt.analysis.failure import TITLES, _verdict
 from second_attempt.analysis.segmentation import segment
 from second_attempt.analysis.signal import local_cubic
 from second_attempt.analysis.trajectory import build_trajectory
 from second_attempt.contracts import (
     AnalyseRequest,
     BarSample,
+    FailureHypothesis,
     FailurePattern,
     Lift,
     LoggedSet,
@@ -455,6 +458,66 @@ def test_a_reference_from_another_day_is_no_counter_evidence():
     lone = analyse(simulate_set("squat", 1, fail_last=False, velocities=[0.25], dip=0.8)[0], reference=reference)
     assert lone.comparison.diverges_at.value < 10
     assert "already slower" not in against(lone, FailurePattern.grind_sticking)
+
+
+# ---------- settled or not ----------
+def shares(**likelihoods):
+    """Hypotheses as the ranking hands them over, best first."""
+    made = [FailureHypothesis(pattern=p, title=TITLES[p], explanation="", likelihood=x, evidence=[])
+            for p, x in ((FailurePattern(name), x) for name, x in likelihoods.items())]
+    return sorted(made, key=lambda h: -h.likelihood)
+
+
+@pytest.mark.parametrize(("likelihoods", "failed", "settled", "runner_up", "why"), [
+    (dict(bar_drift=0.6, inconclusive=0.3), False, True, None, None),
+    (dict(bar_drift=0.6, inconclusive=0.2, fatigue_decay=0.2), True, True, None, None),
+    (dict(bar_drift=0.5, fatigue_decay=0.26, inconclusive=0.24), False, False, "fatigue_decay",
+     "it could also be that you slowed down over the set."),
+    (dict(bar_drift=0.4, inconclusive=0.35, fatigue_decay=0.25), False, False, "fatigue_decay",
+     "it could also be that you slowed down over the set."),
+    (dict(bar_drift=0.6, inconclusive=0.4), False, False, None, "this clip alone leaves too much open."),
+    (dict(grind_sticking=0.7, inconclusive=0.3), False, True, None, None),
+    (dict(grind_sticking=0.76, inconclusive=0.2, fatigue_decay=0.04), True, False, None,
+     "every missed rep stops somewhere, and that place alone does not show why."),
+    (dict(grind_sticking=0.45, load_jump=0.3, inconclusive=0.25), True, False, "load_jump",
+     "it could also be that the load was a big jump."),
+    (dict(inconclusive=0.6, fatigue_decay=0.4), True, False, None, None),
+])
+def test_when_an_explanation_is_settled(likelihoods, failed, settled, runner_up, why):
+    assert _verdict(shares(**likelihoods), failed) == (
+        settled, runner_up, f"The cause is not settled: {why}" if why else None)
+
+
+def test_the_summary_says_that_a_finding_is_open():
+    found = analyse(demo_set()).failure
+    assert (found.settled, found.runner_up) == (False, FailurePattern.fatigue_decay)
+    assert found.open_because == "The cause is not settled: it could also be that you slowed down over the set."
+    assert found.open_because in found.summary
+    drifting = simulate_set("squat", 5, velocity_decay=0.05, drift_growth_m=0.02, noise_px=0.5)[0]
+    clear = analyse(drifting).failure
+    assert clear.hypotheses[0].pattern == FailurePattern.bar_drift
+    assert clear.settled and clear.runner_up is clear.open_because is None and "not settled" not in clear.summary
+    whole = simulate_set("squat", 1)[0]
+    empty = analyse(whole.model_copy(update={"frames": whole.frames[:20]}))
+    assert empty.reps == [] and not empty.failure.settled and empty.failure.open_because is None
+
+
+def test_sets_stored_before_the_verdict_still_load_and_claim_nothing():
+    old = analyse(demo_set()).model_dump(mode="json")
+    for name in ("settled", "runner_up", "open_because"):
+        del old["failure"][name]
+    assert SetAnalysis.model_validate(old).failure.settled is False
+
+
+def test_every_text_about_the_slowest_point_names_the_same_height():
+    result = analyse(demo_set())
+    lead = result.failure.hypotheses[0]
+    assert result.reps[-1].sticking_height.value == pytest.approx(39.4, abs=0.2)
+    for text in (result.failure.summary, lead.explanation, lead.evidence[0].text, result.comparison.summary):
+        assert "at about 40%" in text and "39" not in text
+    assert lead.evidence[0].value.value == pytest.approx(39.4, abs=0.2)         # the measurement itself is not rounded
+    assert [about_height(x) for x in (0.4, 2.6, 12.4, 12.5, 39.4, 52.6, 99)] == [
+        "about 5%", "about 5%", "about 10%", "about 15%", "about 40%", "about 55%", "about 95%"]
 
 
 # ---------- quality ----------

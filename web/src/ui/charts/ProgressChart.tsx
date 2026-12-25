@@ -97,21 +97,45 @@ function MissMark({ cx, cy, standalone }: { cx: number; cy: number; standalone?:
   return standalone ? <svg width="14" height="14" aria-hidden="true">{mark}</svg> : mark;
 }
 
+const SPARK = 52;
+
 export function Sparkline({ progress }: { progress: LiftProgress }) {
-  const [ref, width] = useWidth<HTMLDivElement>(120);
+  const [ref, width] = useWidth<HTMLDivElement>(120, 40);
   const fitted = progress.fitted as unknown as Fit[];
-  const h = 52;
   if (fitted.length < 2) return <div ref={ref} className="spark" />;
   const x = scale(time(fitted[0]![0]), time(fitted.at(-1)![0]), 2, width - 6);
-  const y = scale(Math.min(...fitted.map((f) => f[2])), Math.max(...fitted.map((f) => f[3])), h - 3, 3);
-  const last = fitted.at(-1)!;
+  const y = scale(Math.min(...fitted.map((f) => f[2])), Math.max(...fitted.map((f) => f[3])), SPARK - 3, 3);
   return (
     <div ref={ref} className="spark">
-      <svg width={width} height={h} aria-hidden="true">
+      <svg width={width} height={SPARK} aria-hidden="true">
         <path d={`${line(fitted.map((f) => [x(time(f[0])), y(f[3])]))}${line([...fitted].reverse().map((f) => [x(time(f[0])), y(f[2])])).replace("M", "L")}Z`} fill="var(--band)" />
-        <path d={line(fitted.map((f) => [x(time(f[0])), y(f[1])]))} fill="none" stroke="var(--ink)" strokeWidth="2" strokeLinejoin="round" />
-        <circle cx={x(time(last[0]))} cy={y(last[1])} r="4" fill="var(--ink)" stroke="var(--bg)" strokeWidth="2" />
+        <SparkLine points={fitted.map((f) => [x(time(f[0])), y(f[1])])} />
       </svg>
     </div>
+  );
+}
+
+/** The same for plain logged numbers: they are joined as they are, without a band, because nothing is estimated. */
+export function LoggedSparkline({ points, label }: { points: { day: string; value: number }[]; label: string }) {
+  const [ref, width] = useWidth<HTMLDivElement>(120, 40);
+  const values = points.map((p) => p.value);
+  const lo = Math.min(...values), hi = Math.max(...values);
+  const half = Math.max(hi - lo, hi * 0.1) / 2;             // a change of one small plate must not climb the whole height
+  const x = scale(time(points[0]!.day), time(points.at(-1)!.day), 2, width - 6);
+  const y = scale((lo + hi) / 2 - half, (lo + hi) / 2 + half, SPARK - 6, 6);
+  return (
+    <div ref={ref} className="spark">
+      <svg width={width} height={SPARK} role="img" aria-label={label}><SparkLine points={points.map((p) => [x(time(p.day)), y(p.value)])} /></svg>
+    </div>
+  );
+}
+
+function SparkLine({ points }: { points: [number, number][] }) {
+  const [cx, cy] = points.at(-1)!;
+  return (
+    <>
+      <path d={line(points)} fill="none" stroke="var(--ink)" strokeWidth="2" strokeLinejoin="round" />
+      <circle cx={cx} cy={cy} r="4" fill="var(--ink)" stroke="var(--bg)" strokeWidth="2" />
+    </>
   );
 }

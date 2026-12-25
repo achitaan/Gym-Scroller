@@ -384,8 +384,8 @@ def _from_analyses(
                     top.likelihood,
                     [finding, *top.evidence[:2]],
                     [
-                        "This is the best supported reading of one video, not a diagnosis. The test shows whether the "
-                        "change helps, not whether this reading is right.",
+                        (a.failure.open_because or "This is the best supported reading of one video, not a diagnosis.")
+                        + " The test shows whether the change helps, not whether this reading is right.",
                         *a.failure.limits[:1],
                     ],
                     lift,

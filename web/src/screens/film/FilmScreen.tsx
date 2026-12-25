@@ -272,7 +272,7 @@ function Mark({ file, onDiscard }: { file: File; onDiscard: () => void }) {
       });
       // Storing a large clip can take a while, and it already plays from memory.
       void saveClip(result.id, file).then((stored) => stored || toast("Your browser would not store the clip. It plays until you close this page."));
-      invalidate("analyses", "coach", "experiments");
+      invalidate("analyses", "coach", "experiments", "ai");
       if (!ctl.signal.aborted) navigate(`/film/${result.id}`);
     } catch (e) {
       setJob({ stage: "setup" });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Routine, RoutineSet } from "@/contracts";
-import { diffRoutine } from "./diff";
+import { diffRoutine, routineFor } from "./diff";
 
 const kg = (n: number) => `${n} kg`;
 const set = (weight_kg: number, reps: number): RoutineSet => ({ type: "normal", weight_kg, reps });
@@ -24,5 +24,19 @@ describe("diffRoutine", () => {
     const d = diffRoutine(routine(["Squat", [set(100, 5)]], ["Squat", [set(80, 8)]]), routine(["Squat", [set(100, 5)]], ["Squat", [set(85, 8)]]), kg);
     expect(d.unchanged).toBe(1);
     expect(d.blocks).toHaveLength(1);
+  });
+});
+
+describe("routineFor", () => {
+  const days = [{ ...routine(["Bench", []]), id: "bench" }, { ...routine(["Squat", []]), id: "heavy" }, { ...routine(["Squat", []]), id: "light" }];
+  const pick = (has: string[], picked: string | null = null) => routineFor(days, new Set(has), new Set(["Squat"]), picked);
+  it("starts with the first routine that trains the lift and does not have the change", () => {
+    expect(pick([])).toBe("heavy");
+    expect(pick(["heavy"])).toBe("light");
+    expect(pick(["heavy", "light"])).toBeNull();
+  });
+  it("keeps the user's pick, unless that routine got the change in the meantime", () => {
+    expect(pick([], "bench")).toBe("bench");
+    expect(pick(["bench"], "bench")).toBe("heavy");
   });
 });

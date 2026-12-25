@@ -49,11 +49,12 @@ export function EvidenceList({ items, onRep, linked = [], cited }: {
   );
 }
 
-export function Limits({ items, title = "What this cannot tell you" }: { items: string[]; title?: string }) {
+/** `as`: one level below the heading it stands under. */
+export function Limits({ items, title = "What this cannot tell you", as: Heading = "h3" }: { items: string[]; title?: string; as?: "h2" | "h3" }) {
   if (!items.length) return null;
   return (
     <div className="limits">
-      <h3>{title}</h3>
+      <Heading>{title}</Heading>
       <ul>{items.map((l) => <li key={l}>{l}</li>)}</ul>
     </div>
   );

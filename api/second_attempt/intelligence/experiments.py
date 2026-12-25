@@ -13,6 +13,7 @@ from itertools import pairwise
 import numpy as np
 from scipy import stats
 
+from second_attempt.analysis.comparison import about_height
 from second_attempt.contracts import (
     Basis,
     Evidence,
@@ -100,26 +101,19 @@ _USUAL_PAUSE = {Lift.squat: "at the bottom", Lift.bench: "on your chest", Lift.d
 HOLD_FROM = 15              # % of the way up; lower than this, the usual pause is already at the slow part
 
 
-def _part(height: float) -> str:
-    """A height a lifter can find without a ruler."""
-    parts = {25: "about a quarter of the way up", 33: "about a third of the way up", 50: "about halfway up",
-             67: "about two thirds of the way up", 75: "about three quarters of the way up", 90: "just before lockout"}
-    return parts[min(parts, key=lambda p: abs(p - height))]
-
-
 def _paused(lift: Lift, pattern: FailurePattern, height: float | None) -> _Fix:
     """Paused reps. A sticking point sets where to pause; every other finding gets the pause everybody means."""
     place, words = _USUAL_PAUSE[lift], ("pause", "paused")
     hold = f"Hold still for two seconds {place} in every rep."
     if pattern is _GRIND:
         if height is not None and height >= HOLD_FROM:
-            there = _part(height)
+            there = f"{about_height(height)} of the way up"          # the same words as in the finding
             safe = "" if lift is Lift.deadlift else " Set the safety bars first."
             # A stop halfway up is harder than the usual pause, hence the lighter bar.
             effort = "pulling" if lift is Lift.deadlift else "pushing"
-            return _Fix(words, 2, 3, 0.70, "paused {lifts}", f"The bar slowed {there}, and a short hold there is "
+            return _Fix(words, 2, 3, 0.70, "paused {lifts}", f"The bar slowed at {there}, and a short hold there is "
                         f"practice at holding your position and {effort} from that point.",
-                        f"In every rep, stop for one second {there}, where the bar slowed, then finish.{safe}")
+                        f"In every rep, stop for one second at {there}, where the bar slowed, then finish.{safe}")
         belief = {Lift.deadlift: "Holding the bar just off the floor is practice at keeping your position while it is "
                                  "slow."}.get(lift, f"A pause {place} takes away the rebound, so you have to push "
                                                     "through the slow part without its help.")
@@ -268,7 +262,8 @@ def design(analysis: SetAnalysis | None, progress: LiftProgress | None, template
         if not top or blocked or top.pattern not in _METRICS or top.likelihood < MIN_LIKELIHOOD:
             return None
         lift, pattern, height = analysis.lift, top.pattern, _slow_height(analysis)
-        cause, evidence = f"Your filmed set points to this: {top.title.rstrip('.')}.", top.evidence[:4]
+        points = "points to this" if analysis.failure.settled else "fits this best, without settling it"
+        cause, evidence = f"Your filmed set {points}: {top.title.rstrip('.')}.", top.evidence[:4]
         if progress and progress.lift is not lift:
             progress = None
     else:

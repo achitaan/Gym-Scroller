@@ -281,6 +281,9 @@ class FailureAnalysis(Contract):
     hypotheses: list[FailureHypothesis]   # sorted, best first
     summary: str
     limits: list[str]
+    settled: bool = False                 # the first one is clearly ahead; never claimed for sets analysed before this
+    runner_up: FailurePattern | None = None         # not settled: another explanation with at least half its support
+    open_because: str | None = None       # one full sentence for the user; None when settled or "inconclusive" leads
 
 
 class RepComparison(Contract):
@@ -443,6 +446,14 @@ class RoutineProposal(Contract):
     experiment_id: str | None = None
     suggested_by: str | None = None       # the AI app that suggested it; None when the user or the rules did
     connection_id: str | None = None      # its connection: names can be alike, so only this says whose it is
+    cautions: list[str] = []              # in our words, for the user to read before Apply; set by the server only
+
+
+class AppliedEdit(Contract):
+    """A routine that got the change of a test through Apply. Clients see only those that still have it."""
+    routine_id: str
+    routine_title: str
+    exercises: dict[str, int]             # template id: how often it was in the routine after Apply
 
 
 class Experiment(Contract):
@@ -470,6 +481,8 @@ class Experiment(Contract):
     created_at: datetime
     suggested_by: str | None = None       # as in RoutineProposal
     connection_id: str | None = None
+    cautions: list[str] = []              # as in RoutineProposal, about the loads in `changes`
+    applied_to: list[AppliedEdit] = []    # set by the server only
     suggested_reason: str | None = None   # that app's own words, never mixed into ours
     takes: str | None = None              # how long at the logged pace, as designed; None when the log cannot say
 
@@ -604,6 +617,8 @@ class CallBoard(Contract):
     calls: list[Call]                     # newest first
     duels: list[CallDuel]
     recent_sets: list[RecentTopSet]       # starting values for a new call: what the lifter lifted, never more
+    no_number: dict[Lift, str]            # lifts the app cannot call yet, each with the reason
+    nothing_to_call: str | None           # what the log has to hold first, when that is every lift
     days_to_settle: int
     enough_calls: int                     # shared settled calls needed before two callers are compared
 
@@ -708,6 +723,7 @@ class AiOverview(Contract):
     connections: list[AiConnection]
     notes: list[CoachNote]                # newest first
     training_kinds: list[AiKind]          # apps that may receive training data on this account
+    filmed_sets: int                      # how many the user has; without one the page offers the example
 
 
 class SyncResult(Contract):

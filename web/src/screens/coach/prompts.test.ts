@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
+import manual from "../../../../docs/TESTING.md?raw";
 import type { AiConnection, AiOverview, CoachNote, Experiment, RoutineProposal } from "@/contracts";
 import { askApps, askUrl, claudeConnectUrl, isUnseen, needsCopy, newestFirst, questionsFor, setPrompt, suggestedEdits, suggestedTests, testPrompt } from "./prompts";
 
 const connection = (kind: AiConnection["kind"], shares_training = false): AiConnection =>
   ({ id: kind, app_name: kind, kind, returns_to: "", shares_training, created_at: "2026-12-01T00:00:00Z" });
 const overview = (connections: AiConnection[] = [], more: Partial<AiOverview> = {}): AiOverview =>
-  ({ server_url: "https://sa.example/mcp", reachable: true, connections, notes: [], training_kinds: ["claude"], ...more });
+  ({ server_url: "https://sa.example/mcp", reachable: true, connections, notes: [], training_kinds: ["claude"], filmed_sets: 1, ...more });
 const at = (id: string, created_at: string, more = {}) => ({ id, created_at, ...more });
 const ids = (items: { id: string }[]) => items.map((i) => i.id);
 
@@ -26,13 +27,25 @@ describe("links", () => {
 
 describe("prompts", () => {
   it("name the app and the item, and hold no figure of the lifter", () => {
-    for (const prompt of [setPrompt("ID"), testPrompt("ID", true), testPrompt("ID", false), ...questionsFor(overview()).map((q) => q.prompt)]) {
+    for (const prompt of [setPrompt("ID"), setPrompt("example"), testPrompt("ID", true), testPrompt("ID", false), ...[...questionsFor(overview(), true), ...questionsFor(overview(), false)].map((q) => q.prompt)]) {
       expect(prompt).toMatch(/^Use Second Attempt\b/);
       expect(prompt).not.toMatch(/\d/);
     }
     expect(setPrompt("a-1")).toContain("filmed set a-1.");
     expect(testPrompt("t-1", true)).toContain("test t-1.");
     expect(testPrompt("t-1", true)).not.toBe(testPrompt("t-1", false));
+  });
+});
+
+describe("without a filmed set", () => {
+  const asked = questionsFor(overview(), false);
+  it("asks about the example, not about a set that does not exist", () => {
+    expect(asked[0]!.prompt).toBe(setPrompt("example"));
+    expect(asked.some((q) => q.prompt.includes("filmed set"))).toBe(false);
+    expect(questionsFor(overview([connection("chatgpt")]), false)).toHaveLength(1);
+  });
+  it("asks what the instructions for the judges say", () => {
+    expect(manual.replace(/\s+/g, " ")).toContain(`"${setPrompt("example")}"`);
   });
 });
 
@@ -51,16 +64,16 @@ describe("where a question can go", () => {
     const local = overview([], { reachable: false });
     expect(askApps(local)).toEqual([]);
     expect(needsCopy(local)).toBe(true);
-    expect(questionsFor(local)).toHaveLength(4);
+    expect(questionsFor(local, true)).toHaveLength(4);
     expect(needsCopy(overview([connection("claude")]))).toBe(false);
     expect(needsCopy(overview([connection("other")]))).toBe(true);
   });
   it("leaves out what no connected app could answer", () => {
-    expect(questionsFor(overview([connection("chatgpt")])).some((q) => q.training)).toBe(false);
-    expect(questionsFor(overview([connection("chatgpt")]))).toHaveLength(4);
-    expect(questionsFor(overview([connection("claude", true)])).some((q) => q.training)).toBe(true);
-    expect(questionsFor(overview([connection("other")], { reachable: false })).some((q) => q.training)).toBe(false);
-    expect(questionsFor(overview([connection("other", true)], { reachable: false })).some((q) => q.training)).toBe(true);
+    expect(questionsFor(overview([connection("chatgpt")]), true).some((q) => q.training)).toBe(false);
+    expect(questionsFor(overview([connection("chatgpt")]), true)).toHaveLength(4);
+    expect(questionsFor(overview([connection("claude", true)]), true).some((q) => q.training)).toBe(true);
+    expect(questionsFor(overview([connection("other")], { reachable: false }), true).some((q) => q.training)).toBe(false);
+    expect(questionsFor(overview([connection("other", true)], { reachable: false }), true).some((q) => q.training)).toBe(true);
   });
 });
 

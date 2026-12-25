@@ -320,6 +320,15 @@ def test_the_app_stays_out_when_it_knows_too_little():
     assert _says(150, 3, unrated).caution == calls.NO_RPE
 
 
+def test_what_the_app_cannot_call_is_known_before_a_call_is_made():
+    log = _log()
+    for days, some in ((0, log), (40, log), (50, log), (400, log), (0, log[:3]), (0, [])):
+        today = log[-1].start_time.date() + timedelta(days=days)
+        said = {lift: calls.forecast(some, TEMPLATES, lift, 100, 3, today) for lift in Lift}
+        assert calls.no_number(some, TEMPLATES, today) == {k: v for k, v in said.items() if isinstance(v, str)}
+    assert calls.no_number(log, TEMPLATES, log[-1].start_time.date()).keys() == {Lift.bench, Lift.deadlift}
+
+
 def test_the_chances_are_about_right_on_simulated_lifters():
     """Their true max is known. ``eval/intelligence/calls.py`` does this with lifters who are harder to read."""
     rng, pairs, truth = np.random.default_rng(5), [], 150 + 0.1 * (twice_weekly(8)[-1] + 3)

@@ -1,13 +1,14 @@
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 
 /** Charts draw at real pixel size, so strokes and type never scale with the container. */
-export function useWidth<T extends HTMLElement>(initial = 340) {
+/** A chart that is told less than its real width would lose its right end, so `least` is what its place never goes below. */
+export function useWidth<T extends HTMLElement>(initial = 340, least = 200) {
   const ref = useRef<T>(null);
   const [width, setWidth] = useState(initial);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const ro = new ResizeObserver(([e]) => e && setWidth(Math.max(200, Math.floor(e.contentRect.width))));
+    const ro = new ResizeObserver(([e]) => e && setWidth(Math.max(least, Math.floor(e.contentRect.width))));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);

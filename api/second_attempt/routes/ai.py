@@ -42,6 +42,7 @@ async def overview(ctx: Ctx) -> AiOverview:
     address = AnyUrl(settings.public_url)
     return AiOverview(
         server_url=settings.mcp_url, connections=await ctx.repo.connections(), notes=await ctx.repo.notes(),
+        filmed_sets=await ctx.repo.analysis_count(),
         reachable=address.scheme == "https" and address.host not in oauth.LOOPBACK,
         training_kinds=[kind for kind in ("claude", "chatgpt", "other")
                         if oauth.may_get_training(settings, ctx.user, kind)])

@@ -30,7 +30,7 @@ from ..intelligence import experiments
 from ..intelligence.lifts import classify, exercise_lift, is_variant_of
 from ..intelligence.routine_edits import apply_changes
 from ..routes.experiments import ACTIVE, store_draft
-from ..routes.proposals import current_routine, propose
+from ..routes.proposals import already_in, current_routine, propose
 from .call import Call
 from .facts import measure_name, pass_mark
 from .figures import show
@@ -137,10 +137,12 @@ async def _with_other_change(call: Call, draft: Experiment, change: OtherChange,
     if not instruction:
         raise invalid('Nothing was saved. The instruction needs the change itself, for example "2 sets of 3 paused '
                       'squats after the main sets".')
-    changes = []
+    changes, cautions = [], []
     if change.exercise:
         call.need_training("Your Hevy exercises are")
-        changes = [await _added(call, draft, change.exercise, label, now, warnings)]
+        added, loads = await _added(call, draft, change.exercise, label, now)
+        changes, cautions = [added], loads.cautions
+        warnings += loads.warnings
     metric, higher = measure_name(draft), draft.higher_is_better
     smallest = Measure(value=draft.minimum_effect, unit=draft.unit)
     if draft.metric == "e1rm":      # as a share, because this text stays when the user changes from kg to lb
@@ -153,11 +155,11 @@ async def _with_other_change(call: Call, draft: Experiment, change: OtherChange,
         "intervention": draft.intervention.model_copy(update={
             "label": label[0].upper() + label[1:],
             "instruction": f"{instruction}{CHANGE_END}{_RECORD[draft.metric == 'e1rm']}"}),
-        "changes": changes, "evidence": [], "pattern": FailurePattern.inconclusive})
+        "changes": changes, "cautions": cautions, "evidence": [], "pattern": FailurePattern.inconclusive})
 
 
-async def _added(call: Call, draft: Experiment, exercise: AddedExercise, label: str, now: datetime,
-                 warnings: list[str]) -> RoutineChange:
+async def _added(call: Call, draft: Experiment, exercise: AddedExercise, label: str,
+                 now: datetime) -> tuple[RoutineChange, Loads]:
     loads = await Loads.of(call, [exercise.template_id])
     template = loads.templates.get(exercise.template_id)
     if template is None:
@@ -172,11 +174,10 @@ async def _added(call: Call, draft: Experiment, exercise: AddedExercise, label: 
     sets = [s.new() for s in exercise.sets]
     for new, typed in zip(sets, exercise.sets, strict=True):
         loads.check(template.id, "change.exercise", new, typed)
-    warnings += loads.warnings
     return RoutineChange(
         kind="add_exercise", template_id=template.id, title=template.title, sets=sets,
         note="Second Attempt test, after your main sets.",
-        rationale=f"{label}. Leaves everything else in the routine alone, so the test has one change.")
+        rationale=f"{label}. Leaves everything else in the routine alone, so the test has one change."), loads
 
 
 # ---------- routine edits ----------
@@ -214,6 +215,9 @@ def _change(edit: Edit, name: str, now: Routine, loads: Loads) -> RoutineChange:
         if template is None:
             raise invalid("Nothing was saved. This exercise is not in the user's Hevy list. Use a template_id from "
                           "find_exercise.")
+        if any(e.template_id == edit.template_id for e in now.exercises):
+            loads.warnings.append(f"The routine already has the exercise in {name}, so it would be there twice. For "
+                                  "more sets of it use add_set. The user is told.")
         return RoutineChange(kind=edit.kind, exercise_index=edit.exercise_index, template_id=edit.template_id,
                              title=template.title, sets=fresh(), rationale=why)
     at = edit.exercise_index
@@ -309,12 +313,16 @@ async def suggest_routine_change(call: Call, routine_id: str, edits: list[Edit],
             changes.append(_change(edit, f"edits[{i}]", now, loads))
             now = _step(now, changes[-1], f"edits[{i}]")
         test = await _linked_test(call, test_id, now, loads) if test_id else None
+        if already_in(before, changes, test):
+            raise AppError(409, "already_there", "Nothing was saved. The user has put the exercise of this test into "
+                                                 "this routine already, and it is still there. To change its sets, "
+                                                 "read the routine and use update_set.")
         same = next((p for p in waiting if p.before == before and p.after.exercises == now.exercises
                      and p.experiment_id == (test.id if test else None)), None)
         if same is None:
             call.need_room(waiting, MAX_OPEN, MAX_OPEN_ALL, "suggested edits")
-        saved = same or await propose(before, changes, reason, call.ctx, test.id if test else None, call.app_name,
-                                      call.connection_id)
+        saved = same or await propose(before, changes, reason, call.ctx, test, call.app_name, call.connection_id,
+                                      loads.cautions)
     return EditStored(
         proposal_id=saved.id, routine=saved.routine_title, edits=_in_words(saved, call.pounds), warnings=loads.warnings,
         linked_test=experiment_line(test) if test else None,

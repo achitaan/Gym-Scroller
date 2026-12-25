@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Call, Caller, CallGuess } from "@/contracts";
-import { callPrompt, chanceWords, closestText, inTwenty, key, news, outcomeText, pointsOff } from "./words";
+import { callPrompt, chanceWords, closestText, firstLift, inTwenty, key, news, outcomeText, pointsOff } from "./words";
 
 const you: Caller = { by: "you" }, app: Caller = { by: "app" }, claude: Caller = { by: "ai", name: "Claude" };
 const guess = (caller: Caller, p_make: number, counts = true): CallGuess => ({ caller, p_make, given_at: "2026-06-01T10:00:00Z", counts });
@@ -48,14 +48,29 @@ describe("results", () => {
 describe("what Today mentions", () => {
   const now = Date.parse("2026-06-10T10:00:00Z");
   const done = call({ id: "old", status: "made", guesses: [guess(you, 0.8)], settled_on: "2026-06-08T10:00:00Z" });
+  const board = (calls: Call[], nothing_to_call: string | null = null) => ({ calls, nothing_to_call });
   it("puts a call that waits for a number first", () => {
-    expect(news([done, call({ needs_your_number: true })], now)).toMatchObject({ kind: "waiting", call: { id: "c1" } });
+    expect(news(board([done, call({ needs_your_number: true })]), now)).toMatchObject({ kind: "waiting", call: { id: "c1" } });
+  });
+  it("invites only a lifter whose log has a lift to call", () => {
+    expect(news(board([]), now)).toEqual({ kind: "invite" });
+    expect(news(board([], "Your log has none of the three."), now)).toEqual({ kind: "none" });
+    expect(news(board([done], "Your log has none of the three."), now)).toMatchObject({ kind: "settled" });
   });
   it("mentions a result for a week, and only of a call the lifter took part in", () => {
-    expect(news([done], now)).toMatchObject({ kind: "settled", call: { id: "old" } });
-    expect(news([done], now + 7 * 86_400_000)).toEqual({ kind: "none" });
-    expect(news([{ ...done, guesses: [guess(app, 0.8)] }], now)).toEqual({ kind: "none" });
+    expect(news(board([done]), now)).toMatchObject({ kind: "settled", call: { id: "old" } });
+    expect(news(board([done]), now + 7 * 86_400_000)).toEqual({ kind: "invite" });
+    expect(news(board([{ ...done, guesses: [guess(app, 0.8)] }]), now)).toEqual({ kind: "invite" });
   });
+});
+
+it("starts the form with a lift the app can call, unless another one was asked for", () => {
+  const recent_sets = (["squat", "bench"] as const).map((lift) => ({ lift, weight_kg: 100, reps: 3, day: "2026-06-01" }));
+  expect(firstLift({ recent_sets, no_number: {} }, null)).toBe("squat");
+  expect(firstLift({ recent_sets, no_number: { squat: "Too few sessions." } }, null)).toBe("bench");
+  expect(firstLift({ recent_sets: [], no_number: { squat: "None.", bench: "None." } }, null)).toBe("deadlift");
+  expect(firstLift({ recent_sets, no_number: { squat: "Too few sessions." } }, "squat")).toBe("squat");
+  expect(firstLift({ recent_sets, no_number: {} }, "curl")).toBe("squat");
 });
 
 it("puts nothing about the lifter into the address of the AI app", () => {

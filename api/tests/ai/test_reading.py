@@ -51,7 +51,8 @@ async def test_overview(demo):
         assert seen["sharing"] == {"filmed_sets": "shared", "training": "shared"}
         assert "made-up" in seen["demo"] and seen["units"].endswith("kg.")
         assert seen["newest_filmed_sets"][0]["set_id"] == "demo-analysis"
-        assert seen["open_tests"] == seen["waiting_for_the_user"] == seen["calls_without_your_number"] == []
+        assert seen["open_tests"] == seen["waiting_for_the_user"] == []
+        assert [c["call_id"] for c in seen["calls_without_your_number"]] == ["demo-call-open"]
         assert seen["notes"] == "Notes left here by AI apps: 0." and "newest_note" not in seen
         await ai.note("The bar stopped {1} of the way up.", f"{SET}/rep:4/sticking_height", title="Sticking point")
         await ai.read("suggest_test", set_id="demo-analysis", why="The bar stopped at the same height in every rep.")

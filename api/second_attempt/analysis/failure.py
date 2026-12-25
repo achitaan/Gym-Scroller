@@ -14,7 +14,7 @@ import numpy as np
 from scipy.signal import find_peaks
 
 from second_attempt.analysis.biomechanics import ANGLE_SYSTEMATIC_DEG
-from second_attempt.analysis.comparison import divergence_words, rep_indices, subject_and_best
+from second_attempt.analysis.comparison import about_height, divergence_words, rep_indices, subject_and_best
 from second_attempt.analysis.segmentation import height_and_velocity
 from second_attempt.contracts import (
     Evidence,
@@ -52,6 +52,11 @@ APPROACH = 20.0                    # % of the way up over which a bar slows befo
 # take nothing off: earlier reps that passed, because they were done fresher, and a steady slowdown, because it already
 # raises the support of its own explanation. ``python -m eval.causes`` compares the ranking with and without it.
 COUNTER_SHARE = 0.25
+# The first explanation counts as settled when it has at least this many times the support of every other one, "this
+# clip cannot settle it" included. Set by hand. One case is never settled: a sticking point after a miss. Every missed
+# rep stops somewhere, so it gets STALL_WEIGHT whatever the cause was. In ``python -m eval.causes`` such a lead was
+# wrong in about half of the sets that pass the factor, and in a third of them with a factor of 3.
+CLEAR_LEAD = 2.0
 
 TITLES = {
     FailurePattern.grind_sticking: "The bar slows down at a sticking point",
@@ -124,8 +129,30 @@ def explain(lift: Lift, trajectory: Trajectory, reps: list[Rep], metrics: SetMet
                       "most sets that were missed through fatigue.")
     total = sum(c.support for c in ranked)
     hypotheses = [_hypothesis(c, c.support / total) for c in ranked]
-    return FailureAnalysis(hypotheses=hypotheses, limits=limits,
-                           summary=_summary(subject, hypotheses, failed, comparison, unclear))
+    settled, runner_up, open_because = _verdict(hypotheses, failed)
+    return FailureAnalysis(hypotheses=hypotheses, limits=limits, settled=settled, runner_up=runner_up,
+                           open_because=open_because,
+                           summary=_summary(subject, hypotheses, failed, comparison, unclear, open_because))
+
+
+def _in_sentence(title: str) -> str:
+    return title[0].lower() + title[1:]
+
+
+def _verdict(ranked: list[FailureHypothesis], failed: bool) -> tuple[bool, FailurePattern | None, str | None]:
+    """Is the first explanation settled, what else could it be, and why it is open. See CLEAR_LEAD for the rule."""
+    lead, others = ranked[0], ranked[1:]
+    if lead.pattern is FailurePattern.inconclusive:         # its own title says so already
+        return False, None, None
+    close = [h for h in others if lead.likelihood < CLEAR_LEAD * h.likelihood]
+    rival = next((h for h in close if h.pattern is not FailurePattern.inconclusive), None)
+    stopped = failed and lead.pattern is FailurePattern.grind_sticking
+    if not close and not stopped:
+        return True, None, None
+    why = (f"it could also be that {_in_sentence(rival.title)}" if rival else
+           "every missed rep stops somewhere, and that place alone does not show why" if stopped else
+           "this clip alone leaves too much open")
+    return False, rival.pattern if rival else None, f"The cause is not settled: {why}."
 
 
 def _hypothesis(case: Case, likelihood: float) -> FailureHypothesis:
@@ -175,30 +202,30 @@ def _sticking(lift: Lift, trajectory: Trajectory, subject: Rep, best: Rep | None
         case = Case(FailurePattern.grind_sticking, "One part of the lift is much slower than the rest.")
         case.add(0, height.reason or "No sticking point was found.", ref=ref)
         return case
+    there = about_height(height.value)
     case = Case(FailurePattern.grind_sticking,
-                f"The bar {'stopped' if failed else 'slows down'} at about {height.value:.0f}% of the way up: "
+                f"The bar {'stopped' if failed else 'slows down'} at {there} of the way up: "
                 f"{_region(lift, height.value)}.")
     a, b = rep_indices(trajectory, subject)
     y, v = height_and_velocity(trajectory)
     if failed:
-        case.add(STALL_WEIGHT, f"Rep {subject.index} stopped at about {height.value:.0f}% of a full rep "
-                 "and came back down.", height, ref)
+        case.add(STALL_WEIGHT, f"Rep {subject.index} stopped at {there} of a full rep and came back down.", height, ref)
     else:
         i = int(np.argmin(np.abs(y[a:b + 1] - y[a] - height.value / 100 * (y[b] - y[a]))))
         peak = max(float(v[a:a + i + 1].max()), 1e-9)
         lost = 100 * (1 - float(v[a + i]) / peak)
-        case.add(0.8 * ramp(lost, SLOWDOWN_RAMP), f"The bar lost {lost:.0f}% of its first peak speed at "
-                 f"{height.value:.0f}% of the way up in rep {subject.index}.", height, ref)
+        case.add(0.8 * ramp(lost, SLOWDOWN_RAMP), f"The bar lost {lost:.0f}% of its first peak speed at {there} of the "
+                 f"way up in rep {subject.index}.", height, ref)
         slowest = float(v[a + i])
         won_back = (float(v[a + i:b + 1].max()) - slowest) / max(peak - slowest, 1e-9)
         dips, _ = find_peaks(-v[a + i:b + 1], prominence=SECOND_DIP_FRACTION * peak)
         again = [a + i + int(j) for j in dips if j > 0 and v[a + i + j] <= v[a + i] + 0.1 * peak]
         if again:
             second = 100 * float(y[again[0]] - y[a]) / float(y[b] - y[a])
-            case.explanation = (f"The bar slows down twice, first at about {height.value:.0f}% of the way up: "
+            case.explanation = (f"The bar slows down twice, first at {there} of the way up: "
                                 f"{_region(lift, height.value)}.")
             case.evidence.append(Evidence(source="video", ref=ref, text=(
-                f"It sped up and then slowed down again at about {second:.0f}%, to a similar or lower speed.")))
+                f"It sped up and then slowed down again at {about_height(second)}, to a similar or lower speed.")))
         if won_back < STAYED_SLOW:
             case.add(0, "The bar stayed slow after that point too, so it is not only one weak spot.", ref=ref)
     others = [r.sticking_height.value for r in reps
@@ -206,9 +233,9 @@ def _sticking(lift: Lift, trajectory: Trajectory, subject: Rep, best: Rep | None
     if len(others) >= 2 and case.support > 0:
         typical = float(np.median(others))
         if abs(typical - height.value) <= SAME_PLACE:
-            case.add(0.25, f"Your other reps slow down in the same place, around {typical:.0f}%.")
+            case.add(0.25, f"Your other reps slow down in the same place, at {about_height(typical)}.")
         else:
-            case.add(0, f"Your other reps slow down elsewhere, around {typical:.0f}%.")
+            case.add(0, f"Your other reps slow down elsewhere, at {about_height(typical)}.")
     if behind and height.value - behind.value > max(APPROACH, 2 * np.hypot(height.sigma or 0, behind.sigma or 0)):
         case.counter(f"Rep {subject.index} was already slower than rep {best.index} at {behind.value:.0f}% of the way "
                      "up, long before the sticking point.", behind, ref, misfit=True)
@@ -393,23 +420,24 @@ def _doubt(subject: Rep, metrics: SetMetrics, trajectory: Trajectory, blocking, 
 
 
 def _summary(subject: Rep, ranked: list[FailureHypothesis], failed: bool, comparison: RepComparison | None,
-             unclear: bool) -> str:
+             unclear: bool, open_because: str | None) -> str:
     lead = ranked[0]
     known = [h for h in ranked if h.pattern != FailurePattern.inconclusive]
     where = subject.sticking_height.value
     if failed:
-        start = f"Rep {subject.index} failed" + (f" at about {where:.0f}% of the way up." if where is not None else ".")
+        start = f"Rep {subject.index} failed{f' at {about_height(where)} of the way up' if where is not None else ''}."
     elif subject.outcome == RepOutcome.uncertain:
         start = f"Rep {subject.index} may have been missed. The clip does not settle whether it reached lockout."
     else:
         verdict = "No rep clearly failed." if unclear else "No rep failed."
         start = (f"{verdict} Rep {subject.index} looked hardest"
-                 + (f", slowing down at about {where:.0f}% of the way up." if where is not None else "."))
+                 + (f", slowing down at {about_height(where)} of the way up." if where is not None else "."))
         if comparison is None:                                   # nothing to be harder than
-            start = verdict + (f" The bar slowed down at about {where:.0f}% of the way up." if where else "")
+            start = verdict + (f" The bar slowed down at {about_height(where)} of the way up." if where else "")
     if lead.pattern == FailurePattern.inconclusive:
-        hint = f" The best hint so far: {known[0].title[0].lower()}{known[0].title[1:]}." if known else ""
+        hint = f" The best hint so far: {_in_sentence(known[0].title)}." if known else ""
         return f"{start} The cause is not clear from this clip.{hint}"
     gap = comparison.diverges_at.value if comparison else None
-    against = f" It falls behind the reference rep {divergence_words(gap)}." if gap is not None else ""
-    return f"{start} Best supported explanation: {lead.title[0].lower()}{lead.title[1:]}.{against}"
+    against = f" Rep {subject.index} falls behind the reference rep {divergence_words(gap)}." if gap is not None else ""
+    not_settled = f" {open_because}" if open_because else ""
+    return f"{start} Best supported explanation: {_in_sentence(lead.title)}.{not_settled}{against}"

@@ -78,6 +78,7 @@ export const api = {
   logout: () => post<void>("/auth/logout"),
   disconnect: () => post<void>("/auth/disconnect"),
   setUnits: (units: UnitSystem) => request<Session>("PATCH", "/me", { units }).then(keepCsrf),
+  stopBodyWeight: () => request<Session>("PATCH", "/me", { body_measurements_consent: false }).then(keepCsrf),
   sync: () => post<SyncResult>("/sync"),
   workouts: (limit = 30, before?: string) => get<Workout[]>(`/workouts?limit=${limit}${before ? `&before=${id(before)}` : ""}`),
   templates: () => get<ExerciseTemplate[]>("/templates"),

@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import delete, insert, select
 
-from second_attempt.contracts import Call, CallBoard, CallReplay
+from second_attempt.contracts import Call, CallBoard, CallReplay, Lift
 from second_attempt.errors import AppError
 from second_attempt.routes import calls
 from second_attempt.routes.deps import Context
@@ -244,16 +244,76 @@ async def test_the_demo_has_settled_calls_from_the_same_code(harness):
     browser = harness.browser()
     await browser.demo()
     board = CallBoard.model_validate((await browser.get("/api/calls")).json())
-    assert [c.status for c in board.calls].count("missed") == 2 and len(board.calls) == 8
-    assert all(c.is_demo and c.status in ("made", "missed") and len(c.guesses) == 2 for c in board.calls)
-    assert {c.by for c in board.calls[0].called} == {"you", "app"}      # no AI ever called these, so none is shown
+    done = board.calls[1:]              # the newest one is open, see the next test
+    assert [c.status for c in done].count("missed") == 2 and len(done) == 8
+    assert all(c.is_demo and c.status in ("made", "missed") and len(c.guesses) == 2 for c in done)
+    assert {c.by for c in done[0].called} == {"you", "app"}      # no AI ever called these, so none is shown
     replayed = CallReplay.model_validate((await browser.get("/api/calls/replay")).json())
-    called = {(c.lift, c.weight_kg, c.settled_on.date()): c for c in board.calls}
+    called = {(c.lift, c.weight_kg, c.settled_on.date()): c for c in done}
     for miss in replayed.misses:
         [own] = [g for g in called[miss.lift, miss.weight_kg, miss.day].guesses if g.caller.by == "app"]
         assert own.p_make == miss.p_make
     [duel] = board.duels
     assert duel.calls == 8 and duel.a_off and duel.b_off
+
+
+async def test_the_demo_has_one_open_call_that_waits_for_a_number(harness):
+    browser = harness.browser()
+    await browser.demo()
+    answer = await browser.get("/api/calls")
+    before = CallBoard.model_validate(answer.json())
+    [waiting] = [c for c in before.calls if c.status == "open"]
+    assert (waiting.lift, waiting.weight_kg, waiting.reps) == ("squat", 170, 1) and before.calls[0] == waiting
+    assert waiting.needs_your_number and waiting.guesses == [] and waiting.is_demo
+    assert timedelta(0) <= datetime.now(UTC) - waiting.created_at < timedelta(hours=1, minutes=1)
+    assert [c.by for c in waiting.called] == ["app"]                    # and no AI, because none has called it
+    [guess] = (await stored(harness, waiting.id))["guesses"]
+    for text in (answer.text, (await browser.get("/api/me/export")).text):
+        assert waiting.id in text and str(guess["estimate"]["value"]) not in text
+
+    # The number is what the app says to anybody who calls this set, and the choice of set leaves both ways open.
+    assert 0.45 <= guess["p_make"] <= 0.75
+    assert (await browser.post(f"/api/calls/{waiting.id}/drop")).status_code == 200
+    other = (await browser.post("/api/calls", json={"lift": "squat", "weight_kg": 169.7, "reps": 1})).json()["id"]
+    assert other != waiting.id
+    assert (await stored(harness, other))["guesses"][0]["estimate"] == guess["estimate"]
+
+
+async def test_the_open_call_of_the_demo_is_not_scored_and_leaves_room(harness):
+    browser = harness.browser()
+    await browser.demo()
+    before = await board(browser)
+    assert before.no_number == {} and before.nothing_to_call is None
+    given = Call.model_validate((await browser.post("/api/calls/demo-call-open/number", json={"p_make": 0.6})).json())
+    assert given.status == "open" and [g.caller.by for g in given.guesses] == ["you", "app"] and given.closest == []
+    assert (await board(browser)).duels == before.duels
+    for reps in range(2, calls.MAX_OPEN + 1):
+        assert (await browser.post("/api/calls", json={"lift": "squat", "weight_kg": 100, "reps": reps})).is_success
+    full = await browser.post("/api/calls", json={"lift": "squat", "weight_kg": 100, "reps": 1})
+    assert full.json()["code"] == "too_many_calls"
+
+
+async def test_nobody_is_invited_to_call_a_lift_that_is_not_in_the_log(harness):
+    curls = [data.workout(f"c{i}", datetime.now(UTC) - timedelta(days=2 + 3 * i),
+                          [(data.PLANK, [data.workout_set(0, 20, 8)])]) for i in range(20)]
+    harness.hevy.workouts["curls"] = curls
+    browser = harness.browser()
+    await browser.connect(harness.hevy, "curls")
+    await browser.post("/api/sync")
+    empty = await board(browser)
+    assert empty.nothing_to_call == calls.calls.NOTHING_TO_CALL and empty.no_number.keys() == {*Lift}
+    assert "squat, bench press or deadlift" in empty.nothing_to_call and "4 workouts" in empty.nothing_to_call
+
+    # Three sessions are not enough, the fourth is. The board says beforehand what the call would say afterwards.
+    for i in range(1, 5):
+        await log_squat(harness, browser, "curls", datetime.now(UTC) - timedelta(days=7 * i),
+                        data.workout_set(0, 140, 3, rpe=9))
+        found = await board(browser)
+        assert (found.nothing_to_call is None) == ("squat" not in found.no_number) == (i == 4)
+        made = (await browser.post("/api/calls", json={"lift": "squat", "weight_kg": 140, "reps": i})).json()
+        assert made["app_declines"] == found.no_number.get("squat")
+    bench = (await browser.post("/api/calls", json={"lift": "bench", "weight_kg": 100, "reps": 1})).json()
+    assert bench["app_declines"] == found.no_number["bench"]
 
 
 async def drop(browser, call_id: str):

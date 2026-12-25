@@ -20,3 +20,16 @@ export function mostLogged(workouts: Workout[], limit = 4): LoggedMost[] {
   }
   return [...byId.values()].sort((a, b) => b.sets.length - a.sets.length).slice(0, limit);
 }
+
+export interface LoggedLine { of: "kg" | "reps"; points: { day: string; value: number }[] }
+
+/**
+ * What to draw of an exercise: the weight, or the reps where most sessions have no weight. A session without the drawn
+ * number is left out. Null when fewer than two are left, because one point shows no course.
+ */
+export function loggedLine(sets: TopSet[]): LoggedLine | null {
+  const weighted = sets.filter((s) => s.weight_kg);
+  const heavy = weighted.length * 2 >= sets.length;
+  const points = heavy ? weighted.map((s) => ({ day: s.day, value: s.weight_kg! })) : sets.filter((s) => !s.weight_kg).map((s) => ({ day: s.day, value: s.reps }));
+  return points.length > 1 ? { of: heavy ? "kg" : "reps", points } : null;
+}

@@ -6,14 +6,14 @@ import { Button, ButtonLink, Icon, Link, navigate, Notice, Page, useToast, useUn
 import { ago, shortDate } from "@/ui/dates";
 import { useSession } from "@/ui/session";
 import { LIFT_NAME, plural, trendLabel } from "@/ui/words";
-import { Sparkline } from "@/ui/charts/ProgressChart";
+import { LoggedSparkline, Sparkline } from "@/ui/charts/ProgressChart";
 import { TrendGlyph } from "@/ui/TrendGlyph";
 import { CallTeaser } from "./calls/Teaser";
 import { quoted, theApp } from "./coach/appName";
 import { isUnseen, newestFirst, notesSeen, suggestedEdits, suggestedTests } from "./coach/prompts";
 import { inPlainText } from "./coach/noteText";
 import { EXAMPLE_PAGE } from "./film/example";
-import { mostLogged, type TopSet } from "./mostLogged";
+import { type LoggedLine, loggedLine, mostLogged, type TopSet } from "./mostLogged";
 import { EvidenceList, Limits, Loaded } from "./shared";
 
 const RECENT = 100;   // the most the server returns at once
@@ -23,6 +23,11 @@ export function TodayScreen() {
   const empty = (session.workout_count ?? 0) === 0;
   const coach = useResource("coach", api.coach);
   const progress = useResource("progress", api.progress);
+  // Asked for already here, so that every line stands when the brief does. What is below waits for it, or it would jump.
+  useResource("calls", api.calls);
+  useResource("ai", api.ai);
+  useResource("workouts", latest);
+  const placed = [coach, progress].every((r) => r.data !== undefined || r.error !== undefined);
   if (empty) return <NewAccount session={session} />;
   const noBarbell = progress.data?.every((p) => p.points.length === 0);
   return (
@@ -35,17 +40,21 @@ export function TodayScreen() {
         <aside className="today-trace">
           {coach.data && <Trace brief={coach.data} />}
         </aside>
-        <section className="today-lifts" aria-labelledby="lifts-h">
-          <h2 id="lifts-h" tabIndex={-1} style={{ scrollMarginTop: 16 }}>{noBarbell ? "Your exercises" : "Your three lifts"}</h2>
-          <Loaded from={progress} label="Your lifts">{(ps) => (noBarbell ? <OtherExercises /> : <LiftBoard items={ps} />)}</Loaded>
-        </section>
-        <section className="today-log" aria-labelledby="log-h">
-          <div className="row between">
-            <h2 id="log-h">Workouts</h2>
-            {session.last_sync_at && <span className="quiet">Synced {ago(session.last_sync_at)}</span>}
-          </div>
-          <Workouts />
-        </section>
+        {placed && (
+          <>
+            <section className="today-lifts" aria-labelledby="lifts-h">
+              <h2 id="lifts-h" tabIndex={-1} style={{ scrollMarginTop: 16 }}>{noBarbell ? "Your exercises" : "Your three lifts"}</h2>
+              <Loaded from={progress} label="Your lifts">{(ps) => (noBarbell ? <OtherExercises /> : <LiftBoard items={ps} />)}</Loaded>
+            </section>
+            <section className="today-log" aria-labelledby="log-h">
+              <div className="row between">
+                <h2 id="log-h">Workouts</h2>
+                {session.last_sync_at && <span className="quiet">Synced {ago(session.last_sync_at)}</span>}
+              </div>
+              <Workouts />
+            </section>
+          </>
+        )}
       </div>
     </Page>
   );
@@ -66,7 +75,7 @@ function NewAccount({ session }: { session: Session }) {
     <Page title="Your Hevy log is empty">
       <div className="stack measure-col">
         <p className="muted">Strength estimates, tests and meet plans need logged sets. Log a session with a barbell squat, bench press or deadlift in Hevy, then sync.</p>
-        <p className="muted">You do not have to wait to film. Bar speed and bar path come from the video alone.</p>
+        <p className="muted">You do not have to wait to film. Bar speed and bar path come from the video alone. <Link href={EXAMPLE_PAGE}>See an example of a filmed set</Link></p>
         <div className="row"><ButtonLink href="/film">Film a set</ButtonLink><SyncButton /></div>
         <p className="quiet">Last checked {ago(session.last_sync_at)}.</p>
       </div>
@@ -96,7 +105,7 @@ function Brief({ brief }: { brief: CoachBrief }) {
       <h1 className="hero">{first.title}</h1>
       <p className="lede">{first.body}</p>
       <div className="row" style={{ marginTop: 24 }}><RecAction rec={first} /></div>
-      <Why rec={first} />
+      <Why rec={first} limits="h2" />
       <CallTeaser />
       <YourAi />
       {rest.length > 0 && (
@@ -140,12 +149,12 @@ function News({ notes }: { notes: CoachNote[] }) {
 
 const SUPPORT = (c: number) => (c >= 0.7 ? "Strong support in your data" : c >= 0.4 ? "Moderate support in your data" : "Weak support in your data");
 
-function Why({ rec }: { rec: Recommendation }) {
+function Why({ rec, limits }: { rec: Recommendation; limits?: "h2" }) {
   return (
     <details className="why">
       <summary><span>Why this</span>{rec.kind !== "log_better" && rec.evidence.length > 0 && <span className="quiet">{SUPPORT(rec.confidence)}</span>}</summary>
       <EvidenceList items={rec.evidence} />
-      <Limits items={rec.limits} />
+      <Limits items={rec.limits} as={limits} />
     </details>
   );
 }
@@ -215,9 +224,15 @@ function LiftBoard({ items }: { items: LiftProgress[] }) {
 
 /** For people who train without the three barbell lifts: what their log says about the exercises they do most. */
 function OtherExercises() {
-  const { weight } = useUnits();
+  const { weight, weightNumber, weightUnit } = useUnits();
   const recent = useResource("workouts-recent", () => api.workouts(RECENT));
   const amount = (s: TopSet) => (s.weight_kg ? `${weight(s.weight_kg)} × ${s.reps}` : plural(s.reps, "rep"));
+  /** What the line shows beyond the first and the last session, which stand next to it. */
+  const course = ({ of, points }: LoggedLine) => {
+    const values = points.map((p) => p.value), show = (n: number) => (of === "kg" ? weight(n) : plural(n, "rep"));
+    const lo = Math.min(...values), hi = Math.max(...values);
+    return `${of === "kg" ? "Heaviest set" : "Most reps"} in ${points.length} sessions: ${lo === hi ? `always ${show(lo)}` : `${show(lo)} to ${show(hi)}`}`;
+  };
   return (
     <Loaded from={recent} label="Your exercises">
       {(ws) => {
@@ -225,22 +240,26 @@ function OtherExercises() {
         return (
           <>
             {most.length > 0 ? (
-              <ul className="lines tall">
+              <ul className="lifts logged">
                 {most.map(({ id, title, sets }) => {
-                  const first = sets[0]!, last = sets.at(-1)!;
+                  const first = sets[0]!, last = sets.at(-1)!, line = loggedLine(sets);
                   return (
                     <li key={id}>
-                      <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+                      <div>
                         <h3 dir="auto">{title}</h3>
+                        <p className="lift-num">
+                          <span className="num">{last.weight_kg ? weightNumber(last.weight_kg) : last.reps}<small>{last.weight_kg ? weightUnit : last.reps === 1 ? "rep" : "reps"}</small></span>
+                          <span className="quiet">{last.weight_kg ? `× ${last.reps} on` : "on"} {shortDate(last.day)}</span>
+                        </p>
+                        {line ? <LoggedSparkline points={line.points} label={course(line)} /> : <div className="spark" />}
                         <p className="quiet">{sets.length > 1 ? `${amount(first)} on ${shortDate(first.day)}, first of ${sets.length} sessions` : "One session so far"}</p>
                       </div>
-                      <p style={{ textAlign: "right", whiteSpace: "nowrap" }}><strong>{amount(last)}</strong><br /><span className="quiet">{shortDate(last.day)}</span></p>
                     </li>
                   );
                 })}
               </ul>
             ) : <p className="muted">No sets with a weight or reps in your last {plural(ws.length, "workout")}.</p>}
-            <p className="quiet measure-col" style={{ marginTop: 16 }}>Heaviest set per session, from your last {plural(ws.length, "workout")}. Filming, tests and meet plans cover the barbell squat, bench press and deadlift only. None was recognised in your log. Custom exercises are matched by their English names. <Link href={EXAMPLE_PAGE}>See an example of a filmed set</Link></p>
+            <p className="quiet measure-col" style={{ marginTop: 16 }}>Heaviest set per session as logged, nothing estimated, from your last {plural(ws.length, "workout")}. Filming, tests and meet plans cover the barbell squat, bench press and deadlift only. None was recognised in your log. Custom exercises are matched by their English names. <Link href={EXAMPLE_PAGE}>See an example of a filmed set</Link></p>
           </>
         );
       }}
@@ -249,8 +268,9 @@ function OtherExercises() {
 }
 
 const PAGE = 8;
+const latest = () => api.workouts(PAGE);
 function Workouts() {
-  const first = useResource("workouts", () => api.workouts(PAGE));
+  const first = useResource("workouts", latest);
   const [more, setMore] = useState<Workout[]>([]);
   const [end, setEnd] = useState(false);
   const next = useAction(async (before: string) => {

@@ -30,6 +30,7 @@ from .lifter import BENCH_CHANGE_WEEK, SEED, WEEKS, body_weights, routines, work
 
 CLIP = Path(__file__).with_name("tracked_demo.json")      # tracked from a rendered clip, not from a person
 CALLED = {Lift.squat: range(21, 27), Lift.bench: [24], Lift.deadlift: [24]}     # weeks whose top set was called
+WAITING_KG = 170.0                                                              # a squat single close to an even chance
 EXAMPLE_ID, EXAMPLE_KG = "example", 160.0
 OWN_NUMBERS = [0.7, 0.75, 0.8, 0.85, 0.9, 0.95]                                 # what the synthetic lifter draws from
 
@@ -50,7 +51,7 @@ _one_at_a_time = threading.Lock()
 def _build(hour: datetime) -> Demo:
     logged = workouts(hour)
     return Demo(hour, logged, _finished_experiment(logged, hour), _filmed_set(logged, hour) if CLIP.is_file() else None,
-                _calls(logged))
+                [*_calls(logged), _open_call(logged, hour)])
 
 
 def _shared(hour: datetime) -> Demo:
@@ -118,16 +119,27 @@ def _calls(logged: list[Workout]) -> list[calls.CallRecord]:
             out.append(calls.CallRecord(
                 id=f"demo-call-{week}-{lift.value}", created_at=eve, lift=lift, weight_kg=weight, reps=reps,
                 is_demo=True, guesses=[CallGuess(caller=calls.YOU, p_make=rng.choice(OWN_NUMBERS), given_at=eve),
-                                       CallGuess(caller=calls.APP, p_make=said.p_make, given_at=eve,
-                                                 estimate=said.estimate, needs_kg=said.needs_kg,
-                                                 reason=said.caution)]))
+                                       _by_app(said, eve)]))
     return out
 
 
+def _open_call(logged: list[Workout], now: datetime) -> calls.CallRecord:
+    """A single that waits for a number by whoever opens the demo. Nothing is logged after it, so it stays open."""
+    said = calls.forecast(logged, TEMPLATES, Lift.squat, WAITING_KG, 1, now.date())
+    return calls.CallRecord(id="demo-call-open", created_at=now, lift=Lift.squat, weight_kg=WAITING_KG, reps=1,
+                            is_demo=True, guesses=[_by_app(said, now)])
+
+
+def _by_app(said: calls.Forecast, at: datetime) -> CallGuess:
+    return CallGuess(caller=calls.APP, p_make=said.p_make, given_at=at, estimate=said.estimate, needs_kg=said.needs_kg,
+                     reason=said.caution)
+
+
 def _filmed_set(logged: list[Workout], now: datetime) -> SetAnalysis:
-    """The rendered clip, linked to the latest missed set of the same lift if there is one."""
+    """The rendered clip as the latest missed set of the same lift, if there is one: filmed on the day of that workout,
+    with the log as it was before it."""
     tracked = TrackedSet.model_validate_json(CLIP.read_bytes())
-    link, load, reps = {}, None, None
+    link, load, reps, before, filmed = {}, None, None, logged, now
     by_id = {t.id: t for t in TEMPLATES}
     for workout in logged:
         for exercise in workout.exercises:
@@ -136,7 +148,9 @@ def _filmed_set(logged: list[Workout], now: datetime) -> SetAnalysis:
                     link = {"linked_workout_id": workout.id, "linked_exercise_index": exercise.index,
                             "linked_set_index": item.index}
                     load, reps = item.weight_kg, item.reps
+                    before = [w for w in logged if w.start_time < workout.start_time]
+                    filmed = min(now, workout.end_time or workout.start_time)
     request = AnalyseRequest(tracked=tracked, load_kg=load, **link)
-    result = analysis.analyse_set(request, id="demo-analysis", now=now,
-                                  history=similar_sets(logged, TEMPLATES, tracked.lift, load, reps))
+    result = analysis.analyse_set(request, id="demo-analysis", now=filmed,
+                                  history=similar_sets(before, TEMPLATES, tracked.lift, load, reps))
     return result.model_copy(update={"is_demo": True})

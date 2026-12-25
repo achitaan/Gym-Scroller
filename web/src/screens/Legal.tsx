@@ -17,7 +17,7 @@ export function PrivacyScreen() {
         <ul className="bullets">
           <li>Workouts, exercise templates and routines, to estimate strength, find comparable sets and check your tests.</li>
           <li>Your username and picture, to show which account is connected, and your unit setting.</li>
-          <li>Body weight, only if you ticked that box when connecting. No other body measurement is stored.</li>
+          <li>Body weight, only if you allow it, when connecting or later in Account. You can stop that there. No other body measurement is stored.</li>
         </ul>
         <h2>What is written to Hevy</h2>
         <p>Routine edits, one at a time, after you have seen the exact change and pressed Apply. If the routine changed in the meantime, nothing is written.</p>

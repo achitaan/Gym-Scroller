@@ -49,6 +49,7 @@ async def test_its_figures_do_not_stand_next_to_the_users(lifter):
         assert "synthetic" not in await ai.read("get_filmed_set", set_id="mine")
         lift = next(r["ref"] for r in (await ai.read("lift_progress", lift="squat"))["readings"])
         rep = f"{EXAMPLE}/rep:4/mean_velocity"
-        for more in ({"evidence": [rep, "set:mine/rep:1/mean_velocity"]}, {"evidence": [rep, lift]},
-                     {"evidence": [rep], "set_id": "mine"}):
+        mine = "set:mine/rep:1/mean_velocity"
+        for more in ({"evidence": [rep, mine]}, {"evidence": [rep, lift]}, {"evidence": [rep], "set_id": "mine"},
+                     *({"evidence": [mine], "set_id": way} for way in ("example", " set:example ", "example/rep:4"))):
             assert "synthetic lifter" in await ai.refused("leave_note", title="Two sets", body="It was {1}.", **more)

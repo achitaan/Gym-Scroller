@@ -75,7 +75,7 @@ your app's page and ticking "Include my app in Hevy Labs". The second way asks f
 
 **What is AI in it, and why it is more than a chat with Hevy connected**
 
-> An AI that only sees a training log can say that you missed 160 kg. It cannot say why. Here it can: the bar stopped 39% of the way
+> An AI that only sees a training log can say that you missed 160 kg. It cannot say why. Here it can: the bar stopped about 40% of the way
 > up, your first rep was slowest at the same height and still went through, and the missed rep was slow from the start. That comes
 > from the film, and your own AI reads it through a connection you approve. We pay for no AI and need no API key.
 >
@@ -122,11 +122,11 @@ Practise once on yours. Start at the welcome screen.
 |---|---|---|
 | 0:00 | **Try with a synthetic lifter** | "You missed a squat. Why, and what do you change? This lifter is generated, and marked as synthetic." |
 | 0:10 | **Why this**, under the first suggestion | "Today gives one thing to do, with its evidence and its limits." |
-| 0:20 | **Film**, then **Squat 160 kg** | "This is a filmed set. The phone followed the bar. The fourth rep failed at about 39% of the way up." |
+| 0:20 | **Film**, then **Squat 160 kg** | "This is a filmed set. The phone followed the bar. The fourth rep failed at about 40% of the way up." |
 | 0:30 | **Show the moment**, then **Hear both** further down | "This is where it stopped. And this is how it sounds: the best rep, then the missed one." |
 | 0:45 | Your own Claude: "What stopped my last squat? Argue against your app, then leave me a note." Then **Coach** | "My own Claude reads the measurements. It cannot type a figure: it points at one, and the app fills it in." |
 | 1:05 | **Test a fix**, **Start this test**, **Put it in my routine**, **Show me the change** | "One change, with a pass mark fixed in advance. This is the exact edit. Nobody but me can press Apply, not even the AI." |
-| 1:20 | **Today**, then the call for **Squat 172.5 kg × 1**, **Give 50%** | "Before a heavy set we each say how likely it is. Nobody sees the others first. My next Hevy workout decides." |
+| 1:20 | **Today**, then the call for **Squat 170 kg × 1**, **Give 50%** | "Before a heavy set we each say how likely it is. Nobody sees the others first. My next Hevy workout decides." |
 
 Connect Claude before you start, and ask it once beforehand so that you know what it says. If Claude cannot be shown live, record that
 step and say that it is recorded. Not in the 90 seconds, for questions: a finished test under **Tests**, and **Platform**, **On the day**,

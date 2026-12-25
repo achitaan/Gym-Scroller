@@ -34,6 +34,12 @@ const describe = (e: RoutineExercise, weight: (kg: number) => string) => [
 ];
 
 /** What Apply would change, exercise by exercise. Untouched exercises are only counted. */
+/** The routine to start with: what the user picked, else the first that trains the lift. Never one that has the change. */
+export function routineFor(routines: Routine[], has: ReadonlySet<string>, trains: ReadonlySet<string>, picked: string | null): string | null {
+  const open = routines.filter((r) => !has.has(r.id));
+  return (open.find((r) => r.id === picked) ?? open.find((r) => r.exercises.some((e) => trains.has(e.template_id))))?.id ?? null;
+}
+
 export function diffRoutine(before: Routine, after: Routine, weight: (kg: number) => string): { blocks: DiffBlock[]; unchanged: number } {
   const left = before.exercises.map((e) => ({ e, used: false }));
   const blocks: DiffBlock[] = [];

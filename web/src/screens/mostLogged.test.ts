@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Workout } from "@/contracts";
-import { mostLogged } from "./mostLogged";
+import { loggedLine, mostLogged } from "./mostLogged";
 
 const day = (n: number, exercises: [string, [number | null, number | null, string?][]][]): Workout => ({
   id: `w${n}`, title: "", start_time: `2026-01-0${n}T10:00:00Z`,
@@ -23,3 +23,22 @@ test("orders by sessions and keeps the heaviest working set of each, oldest firs
 });
 
 test("an empty log has no exercises", () => expect(mostLogged([])).toEqual([]));
+
+const top = (d: number, weight_kg: number | null, reps: number) => ({ day: `2026-01-0${d}T10:00:00Z`, weight_kg, reps });
+test("draws the logged weight, and leaves out a session without one", () => {
+  const line = loggedLine([top(1, 60, 10), top(2, null, 12), top(3, 65, 8)])!;
+  expect(line.of).toBe("kg");
+  expect(line.points.map((p) => p.value)).toEqual([60, 65]);
+});
+
+test("draws the reps of an exercise that is mostly done without a weight", () => {
+  const line = loggedLine([top(1, null, 6), top(2, 0, 9), top(3, 10, 5)])!;
+  expect(line.of).toBe("reps");
+  expect(line.points.map((p) => p.value)).toEqual([6, 9]);
+});
+
+test("draws nothing from a single session", () => {
+  expect(loggedLine([top(1, 60, 10)])).toBeNull();
+  expect(loggedLine([top(1, 60, 10), top(2, null, 12)])).toBeNull();
+  expect(loggedLine([])).toBeNull();
+});

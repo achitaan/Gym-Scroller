@@ -12,9 +12,9 @@ you see your own exercises, and an example of a filmed set.
 3. Tap **Film**, then **Squat 160 kg**. This is a tracked set whose fourth rep was missed. Drag along the speed curve, change to **3D**
    and **Bar path**, and tap **Hear both** further down: your best rep as a tone, then the missed one.
 4. Tap **Test a fix**, **Start this test**, **Put it in my routine** and **Show me the change**. This is the exact edit to the routine.
-   **Apply** changes only the made-up routine here.
-5. On **Today**, open the call for the heavy squat and give your number. You and the app both say how likely the lift is, and the
-   next logged workout decides.
+   **Apply to demo routine** changes only the made-up routine.
+5. On **Today**, tap the line that asks how likely you are to make a heavy squat, and give your number. Only then does the app show its
+   own. In a real account your next workout in Hevy decides who was right. This lifter logs nothing new, so here it stays open.
 
 Then open the account page (top right) and tap **Leave**.
 
@@ -23,8 +23,9 @@ Then open the account page (top right) and tap **Leave**.
 1. Tap **Connect Hevy**. The page that opens says what is read and why. Body weight has its own box, which is not ticked.
 2. Tap **Continue to hevy.com** and allow access. Your workouts are read once. A long log can take a minute or more.
 3. **Today** now rests on your own log: a suggestion with its evidence, and the trend of each lift with its uncertainty. Without a
-   barbell squat, bench press or deadlift in the log it shows your most used exercises instead.
-4. **Platform** plans three attempts per lift for a meet from your estimated maxes, with the chance of each.
+   barbell squat, bench press or deadlift in the log it shows your most used exercises instead. With an empty log it says so.
+4. **Platform** plans three attempts per lift for a meet from your estimated maxes, with the chance of each. It needs a few hard sets of
+   at least one of the three lifts. Without them, look at it in part 1.
 5. **Film**, then **See an example set**, shows what filming gives. It is synthetic, is not stored in your account and does not count
    towards your numbers.
 
@@ -36,12 +37,14 @@ or from the squat, bench press or deadlift in your log.
 You need a Claude account. Claude's free plan allows one custom connector. No API key is involved.
 
 1. Tap **Coach**, then **Connect Claude**. Claude opens with the name and address filled in. Confirm, then press **Connect**.
-2. You come back once to choose what Claude sees. Filmed sets are always included. Training from Hevy has its own box, not ticked.
+2. You come back once to choose what Claude sees. Filmed sets are always included. Training from Hevy has its own box, which is not
+   ticked. Tick it if you want to try step 5. To change it later, disconnect Claude under **Coach** and connect it again.
 3. Ask Claude: *"Use Second Attempt and open the set called example. Why did the last rep fail? Argue against the app's explanation,
-   then leave me a note."* If you filmed a set, ask about your newest one instead.
+   then leave me a note."* The question is on the Coach page, ready to copy. If you filmed a set, ask about your newest one instead.
 4. Open **Coach** in the app and read the note. Claude cannot type a measurement in it. It points at one, and the app fills in the
    figure and lists it below with its uncertainty.
-5. Ask Claude to apply a change to your routine. It cannot: it can only leave a suggestion, and the button is yours.
+5. With training shared, ask: *"Suggest one small change to one of my routines."* It waits under **Coach** with the exact edit. Then ask
+   Claude to apply it. It cannot: that button is yours.
 
 ChatGPT works the same way if your plan lets you add your own server. It is offered filmed sets only, never data from Hevy.
 
@@ -53,7 +56,7 @@ The phone does the tracking and the video is not uploaded.
 
 ## 5. Leave
 
-On the account page, **Export** gives you everything stored about you. **Disconnect and delete** removes it, together with our access
+On the account page (top right), **Export** gives you everything stored about you. **Disconnect and delete** removes it, together with our access
 to your Hevy account and the access of any AI app. Edits you applied stay in Hevy.
 
 ## What to know before you judge

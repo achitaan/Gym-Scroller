@@ -207,8 +207,7 @@ ALL = [barbell(*row) for row in (
     ("b", "Bench Press"), ("b1", "Pause Bench Press"), ("b2", "Bench Press - Close Grip"), ("b3", "Spoto Bench Press"),
     ("d", "Deadlift"), ("d1", "Pause Deadlift"), ("d2", "Deficit Deadlift"), ("d3", "Romanian Deadlift"))]
 FILMED = [p for p in FailurePattern if p is not FailurePattern.inconclusive]
-PLACES = ("at the bottom", "on your chest", "just off the floor", "of the way up", "halfway up", "before lockout",
-          "the top")
+PLACES = ("at the bottom", "on your chest", "just off the floor", "of the way up", "the top")
 
 
 @pytest.mark.parametrize("lift", Lift)
@@ -229,7 +228,9 @@ def test_reason_and_instruction_name_the_same_position(lift, pattern, height):
 
 def test_a_measured_sticking_point_says_where_to_pause():
     exp = design(slowed_at(FailurePattern.grind_sticking, 39.4), None, TEMPLATES, at(START), "e")
-    assert "stop for one second about a third of the way up, where the bar slowed" in exp.intervention.instruction
+    assert "stop for one second at about 40% of the way up, where the bar slowed" in exp.intervention.instruction
+    assert "The bar slowed at about 40% of the way up" in exp.hypothesis
+    assert all("at about 40% of the way up" in c.note for c in exp.changes) and exp.changes
     assert "Set the safety bars first." in exp.intervention.instruction
     low = design(slowed_at(FailurePattern.grind_sticking, 9), None, TEMPLATES, at(START), "e").intervention.instruction
     unknown = design(analysis(FailurePattern.grind_sticking), None, TEMPLATES, at(START), "e")
@@ -244,6 +245,16 @@ def test_an_alternative_exercise_has_to_train_the_part_that_was_slow(lift, heigh
     options = [t for t in ALL if "Pause" not in t.title]
     exp = design(slowed_at(FailurePattern.grind_sticking, height, lift), None, options, at(START), "e")
     assert [c.title for c in exp.changes] == [title]
+
+
+def test_a_test_says_when_the_finding_behind_it_is_not_settled():
+    filmed = analysis(FailurePattern.grind_sticking)
+    said = {}
+    for settled in (True, False):
+        a = filmed.model_copy(update={"failure": filmed.failure.model_copy(update={"settled": settled})})
+        said[settled] = design(a, None, TEMPLATES, at(START), "e").hypothesis
+    assert said[True].startswith("Your filmed set points to this: ")
+    assert said[False].startswith("Your filmed set fits this best, without settling it: ")
 
 
 def test_a_test_of_the_max_never_claims_to_show_the_cause():

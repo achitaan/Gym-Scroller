@@ -5,6 +5,7 @@ import type { Call, CallBoard, Lift } from "@/contracts";
 import { Button, Notice, NumberField, Segmented, useUnits } from "@/ui";
 import { shortDate } from "@/ui/dates";
 import { LIFT_NAME, LIFTS, plural } from "@/ui/words";
+import { firstLift } from "./words";
 
 const MAX_KG = 600, MAX_REPS = 20;
 
@@ -12,8 +13,7 @@ const MAX_KG = 600, MAX_REPS = 20;
 export function NewCall({ board, onMade }: { board: CallBoard; onMade: (call: Call) => void }) {
   const { weight, toDisplay, toKg, weightUnit } = useUnits();
   const recent = (lift: Lift) => board.recent_sets.filter((s) => s.lift === lift);
-  const asked = new URLSearchParams(location.search).get("lift") as Lift | null;
-  const [lift, setLift] = useState<Lift>(() => (asked && LIFTS.includes(asked) ? asked : board.recent_sets[0]?.lift ?? "squat"));
+  const [lift, setLift] = useState<Lift>(() => firstLift(board, new URLSearchParams(location.search).get("lift")));
   const [kg, setKg] = useState<number | null>(() => recent(lift)[0]?.weight_kg ?? null);
   const [reps, setReps] = useState<number | null>(() => recent(lift)[0]?.reps ?? null);
   const make = useAction(async () => {
@@ -31,6 +31,7 @@ export function NewCall({ board, onMade }: { board: CallBoard; onMade: (call: Ca
   return (
     <form className="call-new stack" onSubmit={(e) => { e.preventDefault(); if (kg && whole && !make.busy) void make.run(); }}>
       <Segmented label="Lift" block value={lift} onChange={choose} options={LIFTS.map((l) => ({ value: l, label: l === "bench" ? "Bench" : LIFT_NAME[l] }))} />
+      {board.no_number[lift] && <Notice>{board.no_number[lift]} You and your own AI still can.</Notice>}
       <div className="call-fields">
         <NumberField label="Weight" unit={weightUnit} min={1} max={Math.floor(toDisplay(MAX_KG))} value={shown} onChange={(v) => setKg(v == null ? null : toKg(v))} />
         <NumberField label="Reps" min={1} max={MAX_REPS} value={reps} onChange={setReps} error={reps != null && !whole ? "Enter whole reps." : undefined} />

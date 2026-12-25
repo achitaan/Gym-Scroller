@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { api, exportUrl } from "@/api/client";
-import { forgetAll, useAction, useResource } from "@/api/resource";
+import { api, exportUrl, hevyStartUrl } from "@/api/client";
+import { forgetAll, invalidate, useAction, useResource } from "@/api/resource";
 import type { UnitSystem } from "@/contracts";
 import { Button, ButtonLink, Link, navigate, Notice, Page, Segmented, Sheet, useToast } from "@/ui";
 import { ago } from "@/ui/dates";
@@ -27,6 +27,11 @@ export function AccountScreen() {
       throw e;
     }
   });
+  const forget = useAction(async () => {
+    setSession(await api.stopBodyWeight());
+    invalidate();
+    toast("Your body weight was deleted here. Hevy still has it.");
+  });
   const leave = useAction(async (kind: "logout" | "disconnect") => {
     const filmed = demo ? await api.analyses() : [];   // another account's clips can be in this browser too
     await (kind === "logout" ? api.logout() : api.disconnect());
@@ -49,7 +54,14 @@ export function AccountScreen() {
         <Row title="Appearance">
           <Segmented label="Appearance" value={theme} onChange={(t) => { setTheme(t); chooseTheme(t); }} options={[{ value: "system", label: "System" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
         </Row>
-        {!demo && <Row title="Body weight" note={session.body_measurements_consent ? "Read from Hevy with your consent. Only the weight is stored." : "Not read. To allow it, disconnect and connect again with the box ticked."} />}
+        {!demo && (
+          <Row title="Body weight" note={session.body_measurements_consent ? "Read from Hevy with your consent, for a DOTS score in the meet planner. Only the weight is stored." : "Not read. If you allow it, only the weight is stored, for a DOTS score in the meet planner. Hevy asks you to confirm."}>
+            {session.body_measurements_consent
+              ? <Button variant="secondary" busy={forget.busy} onClick={() => void forget.run()}>Stop and delete it</Button>
+              : <Button variant="secondary" onClick={() => location.assign(hevyStartUrl(true))}>Allow on hevy.com</Button>}
+          </Row>
+        )}
+        {forget.error && <Notice tone="error">{forget.error.message}</Notice>}
         <Row title="Your AI apps" note={ai.data && (ai.data.connections.length ? `${ai.data.connections.length} connected: ${ai.data.connections.map((c) => appLabel(c.app_name, c.kind)).join(", ")}.` : "None connected.")}><ButtonLink href="/coach" variant="secondary">Open Coach</ButtonLink></Row>
         <Row title="Your data" note="A JSON file with everything stored about you."><a className="btn btn-secondary" href={exportUrl} download>Export</a></Row>
         <Row title={demo ? "Leave the synthetic lifter" : "Sign out"} note={demo ? "Deletes this synthetic lifter and takes you to the start, where you can connect your own account." : "Ends this browser's session. Your data stays."}>

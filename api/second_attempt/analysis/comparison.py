@@ -124,6 +124,12 @@ def _divergence(ref, sub, sigma: np.ndarray, failed: bool) -> Measure:
                    confidence=float(np.clip(np.median(gap[first:] / noise[first:]) / 6, 0.2, 0.95)))
 
 
+def about_height(percent: float) -> str:
+    """The slowest point in words. In steps of 5%, which is as fine as a lifter can aim for. The exact value stands
+    next to it with its uncertainty. Every text uses this, so that a finding and its test name the same height."""
+    return f"about {min(95, max(5, 5 * int(percent / 5 + 0.5)))}%"
+
+
 def divergence_words(percent: float) -> str:
     return "right from the start" if percent <= EDGE_PERCENT + 2 else f"from about {percent:.0f}% of the way up"
 
@@ -135,7 +141,7 @@ def _summary(ref, sub, subject: Rep, diverges: Measure, failed: bool) -> str:
     where = divergence_words(diverges.value)
     if failed:
         full = float(ref["climb"][-1])
-        return (f"{name} is slower than the reference {where} and stops at about "
-                f"{100 * float(sub['climb'][-1]) / full:.0f}%.")
+        return (f"{name} is slower than the reference {where} and stops at "
+                f"{about_height(100 * float(sub['climb'][-1]) / full)}.")
     slower = 100 * (1 - float(sub["v"].mean()) / float(ref["v"].mean()))
     return f"{name} is slower than the reference {where}, {slower:.0f}% slower on average."

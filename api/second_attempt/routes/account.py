@@ -4,6 +4,7 @@ import logging
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -46,7 +47,9 @@ log = logging.getLogger(__name__)
 
 
 class MePatch(BaseModel):
-    units: UnitSystem
+    units: UnitSystem | None = None
+    # Taking the consent back is one tap. Giving it goes over hevy.com, like the first time.
+    body_measurements_consent: Literal[False] | None = None
 
 
 def _open_session(svc: Services, db: AsyncSession, user_id: str, lifetime: timedelta) -> str:
@@ -179,7 +182,11 @@ async def disconnect(response: Response, ctx: Ctx) -> None:
 
 @router.patch("/me")
 async def patch_me(body: MePatch, ctx: Ctx) -> Session:
-    ctx.user.units = body.units.value
+    if body.units:
+        ctx.user.units = body.units.value
+    if body.body_measurements_consent is False:
+        ctx.user.body_measurements_consent = False
+        await ctx.db.execute(delete(BodyWeightRow).where(BodyWeightRow.user_id == ctx.user.id))
     await ctx.db.commit()
     return await session_view(ctx.services, ctx)
 

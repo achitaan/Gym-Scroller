@@ -167,9 +167,11 @@ async function main(browser) {
     await max.page.goto(`${app}/film`);
     await max.page.getByRole("link", { name: /See an example set/ }).click();
     await max.page.getByText("Example, synthetic lifter").waitFor();
-    await max.page.getByRole("heading", { name: "Rep 4 failed at about 39% of the way up." }).waitFor();
+    await max.page.getByRole("heading", { name: "Rep 4 failed at about 40% of the way up." }).waitFor();
     for (const name of ["Test a fix", "Share", "Delete"]) same(await max.page.getByRole("button", { name }).count(), 0, `buttons called ${name}`);
     same(await max.get("/analyses"), [], "their filmed sets");
+    await max.page.goto(`${app}/coach`);
+    await max.page.getByRole("heading", { name: "Question the example set" }).waitFor();
   });
 
   await step("access removed inside Hevy ends the session here", async () => {

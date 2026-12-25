@@ -68,12 +68,15 @@ def _reps(s: RoutineSet) -> int:
 
 @dataclass
 class Loads:
-    """What the log and the routine say this lifter can handle. Collects a warning where they say nothing."""
+    """What the log and the routine say this lifter can handle. Where they say nothing, or less than the load asks for,
+    the AI gets a warning and the user a caution, because the AI may not pass it on."""
     templates: dict[str, ExerciseTemplate]
     heaviest: dict[str, float]          # kg, by template
     maxes: dict[Lift, float]            # kg, where there is an estimate
     pounds: bool
     warnings: list[str] = field(default_factory=list)
+    unknown: dict[str, float] = field(default_factory=dict)     # kg, the heaviest by template
+    above: list[str] = field(default_factory=list)
 
     @classmethod
     async def of(cls, call: Call, template_ids: Iterable[str], routine: Routine | None = None) -> Loads:
@@ -114,13 +117,38 @@ class Loads:
                        f"{self._kg(heaviest)}")
         if limit is None:
             self._warn(template, where, kg)
+            self.unknown[template_id] = max(kg, self.unknown.get(template_id, 0))
         elif kg > limit:
             said = typed.weight_kg
             slip = f" If you meant pounds, send weight_lb: {said:g} lb is {said * LB_KG:.1f} kg." if (
                 said and said * LB_KG <= limit) else ""
             raise invalid(f"Nothing was saved. {self._kg(kg)} in {where} is too heavy. {because}.{slip}")
         elif best and kg > best:
-            self.warnings.append(f"{self._kg(kg)} in {where} would be a record. {because}. Say so to the user.")
+            self._warned(f"{self._kg(kg)} in {where} is above what the log says the user can lift now. {because}. "
+                         "Say so to the user.")
+            than = f"your estimated {LIFT_NAME[lift]} max of {self._short(self.maxes[lift])}"
+            self.above.append(f"{self._short(kg)} is above {than}." if _reps(new) == 1 else
+                              f"{self._short(kg)} for {_reps(new)} reps is above what {than} allows, about "
+                              f"{self._short(best)}.")
+
+    @property
+    def cautions(self) -> list[str]:
+        """The same for the user. No name of an exercise: it was typed by somebody, and the edit shows it."""
+        said = []
+        for template_id, kg in self.unknown.items():
+            text = f"Nothing in your log of the last {WINDOW_DAYS // 7} weeks says whether {self._short(kg)} fits."
+            parent = is_variant_of(template) if (template := self.templates.get(template_id)) else None
+            if parent in self.maxes and kg > self.maxes[parent]:
+                text += f" It is above your estimated {LIFT_NAME[parent]} max of {self._short(self.maxes[parent])}."
+            said.append(text)
+        return list(dict.fromkeys([*said, *self.above]))
+
+    def _short(self, kg: float) -> str:
+        return self._kg(kg).replace(".0 ", " ")
+
+    def _warned(self, text: str) -> None:
+        if text not in self.warnings:
+            self.warnings.append(text)
 
     def _warn(self, template: ExerciseTemplate | None, where: str, kg: float) -> None:
         text = (f"There is no set of the exercise in {where} in the last {WINDOW_DAYS // 7} weeks or in this routine, "
@@ -128,5 +156,4 @@ class Loads:
         parent = is_variant_of(template) if template else None
         if parent in self.maxes and kg > self.maxes[parent]:
             text += f" It is above their estimated {LIFT_NAME[parent]} max of {self._kg(self.maxes[parent])}."
-        if text not in self.warnings:
-            self.warnings.append(text)
+        self._warned(text)

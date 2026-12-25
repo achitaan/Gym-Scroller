@@ -169,9 +169,10 @@ async def test_a_stranger_sends_little(harness, path):
 async def sending(harness, *people: Browser, size: int = 2_500_000) -> list[Held]:
     """Each has sent the start of a set, and the server waits for the rest."""
     room = harness.services.large_bodies
+    before = set(room.uploads)
     held = [Held(person, "/api/analyses", b" " * size, {"content-length": str(size)}) for person in people]
     for _ in range(1000):
-        if len(room) >= len(people) or all(one.answer.done() for one in held):
+        if len(set(room.uploads) - before) == len(people) or all(one.answer.done() for one in held):
             break
         await asyncio.sleep(0.01)
     return held
@@ -284,8 +285,9 @@ async def test_slow_uploads_give_way_when_the_room_is_full(harness, monkeypatch)
     for demo in (*slow, late):
         await demo.demo()
     await member.connect(harness.hevy, "u1")
-    held = [*await sending(harness, slow[0], size=12_000_000), *await sending(harness, slow[1], size=12_000_000),
-            *await sending(harness, member, size=16_000_000)]
+    held = []
+    for person, size in ((slow[0], 12_000_000), (slow[1], 12_000_000), (member, 16_000_000)):       # in this order
+        held += await sending(harness, person, size=size)
     size = {"content-length": "3000000"}
     assert (await late.post("/api/analyses", content=Endless(), headers=size)).status_code == 503       # still new
     monkeypatch.setattr("second_attempt.security.LONG_S", 0)

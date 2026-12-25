@@ -65,7 +65,7 @@
 .evidence .measure { display: flex; font-size: 1.625rem; margin-top: var(--s2); }
 .evidence .link-btn { display: block; margin: 0 0 -10px; }
 .limits { margin-top: var(--s4); font-size: var(--t-sm); color: var(--ink-2); }
-.limits h3 { color: var(--ink); font-size: var(--t-sm); margin-bottom: var(--s2); }
+.limits :is(h2, h3) { color: var(--ink); font-size: var(--t-sm); line-height: 1.3; font-stretch: 96%; letter-spacing: 0; margin-bottom: var(--s2); }
 .limits ul { padding-left: 1.1em; list-style: disc; display: grid; gap: 6px; max-width: 66ch; }
 
 /* welcome */
@@ -113,13 +113,14 @@
 .trace li::before { content: counter(s); color: var(--ink-3); font-variant-numeric: tabular-nums; font-stretch: 75%; font-weight: 600; }
 .lifts > li { border-top: 1px solid var(--rule); }
 .lifts > li:last-child { border-bottom: 1px solid var(--rule); }
-.lifts a { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(90px, 1fr); gap: var(--s1) var(--s4); padding: var(--s4) 0; text-decoration: none; align-items: center; }
+.lifts > li > * { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(90px, 1fr); gap: var(--s1) var(--s4); padding: var(--s4) 0; text-decoration: none; align-items: center; }
 .lifts h3 { grid-column: 1 / -1; font-size: var(--t-md); }
 .lifts a:hover h3 { text-decoration: underline; text-underline-offset: 0.25em; }
 .lift-num { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
 .lift-num .num { font-size: 3.25rem; }
 .trend { display: inline-flex; align-items: center; gap: 6px; font-size: var(--t-sm); color: var(--ink-2); }
-.lifts .trend { grid-column: 1 / -1; }
+.lifts .trend, .logged > li > * > :last-child { grid-column: 1 / -1; }
+.logged { overflow-wrap: anywhere; }
 .lifts .trend svg:last-child { margin-left: auto; color: var(--ink-3); }
 .log { margin: var(--s3) 0 var(--s4); }
 .log > li { border-top: 1px solid var(--rule); }
@@ -140,9 +141,11 @@
   .lifts { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--rule-strong); border-bottom: 1px solid var(--rule); }
   .lifts > li, .lifts > li:last-child { border: 0; }
   .lifts > li + li, .lifts > li + li:last-child { border-left: 1px solid var(--rule); }
-  .lifts > li a { padding: var(--s5); grid-template-columns: 1fr; gap: var(--s3); }
-  .lifts > li:first-child a { padding-left: 0; }
-  .lifts > li:last-child a { padding-right: 0; }
+  .lifts > li > * { padding: var(--s5); grid-template-columns: 1fr; gap: var(--s3); }
+  .lifts > li:first-child > * { padding-left: 0; }
+  .lifts > li:last-child > * { padding-right: 0; }
+  .logged { grid-template: repeat(4, auto) / none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .logged > li, .logged > li > * { display: grid; grid-row: span 4; grid-template-rows: subgrid; align-items: start; }     /* titles take one line or two */
   .lift-num .num { font-size: 4.75rem; }
 }
 
@@ -194,6 +197,10 @@
 .protocol dt { color: var(--ink-3); }
 .protocol dd strong { display: block; font-weight: 660; }
 .protocol dd strong.inline { display: inline; }
+.protocol .notice { margin: calc(-1 * var(--s4) - 1px) 0 var(--s4); } /* its rule lies on the one above */
+.notice p + p { margin-top: var(--s2); }
+.placed { display: grid; grid-template-columns: 18px 1fr; gap: var(--s2); align-items: start; margin-bottom: var(--s3); font-size: var(--t-sm); overflow-wrap: anywhere; }
+.placed svg { margin-top: 2px; }
 .protocol .actions { display: grid; gap: var(--s2); margin-bottom: var(--s3); }
 @media (min-width: 900px) { .test-cols { grid-template-columns: minmax(0, 1fr) 380px; gap: var(--s7); } }
 
@@ -201,6 +208,7 @@
 .pick { border-top: 1px solid var(--rule); }
 .pick label { display: grid; grid-template-columns: 24px 1fr; gap: var(--s3); align-items: center; padding: var(--s3) 0; min-height: 56px; border-bottom: 1px solid var(--rule); cursor: pointer; }
 .pick input { width: 20px; height: 20px; accent-color: var(--action); margin: 0; }
+.pick label:has(:disabled) { cursor: default; color: var(--ink-2); }
 .pick label > span { display: grid; min-width: 0; }
 .proposal { display: grid; gap: var(--s4); }
 .proposal > h3 { font-size: var(--t-lg); }

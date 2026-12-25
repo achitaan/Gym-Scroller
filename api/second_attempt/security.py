@@ -252,6 +252,10 @@ class Room:
     def __len__(self) -> int:
         return len(self._inside)
 
+    @property
+    def uploads(self) -> list[Upload]:
+        return list(self._inside.values())
+
     def enter(self, user_id: str, size: int, is_demo: bool) -> Upload:
         mine = self._inside.get(user_id)
         if mine and not mine.is_silent:

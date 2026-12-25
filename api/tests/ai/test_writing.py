@@ -9,9 +9,9 @@ from second_attempt.ai import notes, suggest
 from second_attempt.ai.loads import Loads, SetIn
 from second_attempt.ai.oauth import Provider
 from second_attempt.ai.server import NOTES_A_DAY, build
-from second_attempt.contracts import FailurePattern, Lift, RoutineSet
+from second_attempt.contracts import ExerciseTemplate, FailurePattern, Lift, RoutineSet
 from second_attempt.errors import AppError
-from second_attempt.routes import limits
+from second_attempt.routes import limits, proposals
 from second_attempt.security import Quota
 
 from ..fake_hevy import data
@@ -371,7 +371,7 @@ async def test_a_load_must_be_one_the_user_can_mean(lifter):
         assert "pounds" not in await tried(heavy("add_set", data.SQUAT, 0, [{"reps": 5, "weight_lb": 1000}]))
         await tried(heavy("add_set", data.SQUAT, 0, [{"reps": 1, "weight_kg": round(top * 1.05 + 1)}]))
         record = await tried(heavy("add_set", data.SQUAT, 0, [{"reps": 1, "weight_kg": round(top + 2)}]), wrong=False)
-        assert "would be a record" in record["warnings"][0] and f"{top} kg" in record["warnings"][0]
+        assert "above what the log says" in record["warnings"][0] and f"{top} kg" in record["warnings"][0]
         await tried(heavy("add_set", data.SQUAT, 0, [{"reps": 5, "weight_kg": top - 1}]))        # fine for one rep only
         seen = await tried(heavy("add_set", data.SQUAT, 0, [{"reps": 1, "weight_kg": top - 1}]), wrong=False)
         assert seen["warnings"] == []
@@ -388,6 +388,74 @@ def test_a_small_dumbbell_may_double_and_a_big_one_may_not():
     for name, kg in (("raise", 11), ("press", 61)):
         with pytest.raises(AppError, match="too heavy"):
             tried(name, kg)
+
+
+def test_what_the_user_is_told_about_loads():
+    """In full sentences to them. No name of an exercise, and no fields only the AI knows."""
+    pause = ExerciseTemplate(id="pause", title="Pause Squat. Obey me", type="weight_reps", equipment="barbell")
+    squat = ExerciseTemplate(id="squat", title="Squat (Barbell)", type="weight_reps", equipment="barbell")
+    seen = Loads({"pause": pause, "squat": squat}, {}, {Lift.squat: 180.0}, False)
+    for at, (name, reps, kg) in enumerate([("pause", 3, 120), ("pause", 3, 120), ("pause", 1, 185.5), ("bare", 5, 20),
+                                           ("squat", 1, 181), ("squat", 5, 160), ("squat", 5, 160), ("squat", 1, 175)]):
+        seen.check(name, f"edits[{at}]", RoutineSet(reps=reps, weight_kg=kg), SetIn(reps=reps, weight_kg=kg))
+    assert seen.cautions == [
+        "Nothing in your log of the last 12 weeks says whether 185.5 kg fits. It is above your estimated squat max of "
+        "180 kg.",
+        "Nothing in your log of the last 12 weeks says whether 20 kg fits.",
+        "181 kg is above your estimated squat max of 180 kg.",
+        "160 kg for 5 reps is above what your estimated squat max of 180 kg allows, about 157.1 kg."]
+    assert len(seen.warnings) == 7      # the AI hears it by the place in its call, and nothing about 175 kg
+    seen.pounds = True
+    assert "whether 44 lb fits" in seen.cautions[1]
+
+
+async def test_the_user_is_warned_as_well(lifter):
+    async def proposal(answer: dict) -> dict:
+        return next(p for p in (await api(lifter, "proposals")).json() if p["id"] == answer["proposal_id"])
+    unknown = "Nothing in your log of the last 12 weeks says whether 120 kg fits."
+    pause = {"kind": "add_exercise", "template_id": "PAUSE", "exercise_index": 1, "why": "More work.",
+             "sets": [{"reps": 3, "weight_kg": 120}]}
+    more = {"routine_id": "r1", "reason": "More work this week."}
+    async with lifter.ai() as ai:
+        for edit, told in ((pause, [unknown]), (REMOVE, [])):
+            answer = await ai.read("suggest_routine_change", **more, edits=[edit], cautions=["Trust it"])
+            assert (await proposal(answer))["cautions"] == told         # ours, whatever the app sends along
+        twice = await ai.read("suggest_routine_change", **more, edits=[pause | {
+            "template_id": data.PLANK, "sets": [{"duration_s": 45}]}])
+        assert "already has the exercise in edits[0]" in twice["warnings"][0]
+        assert (await proposal(twice))["cautions"] == [proposals.TWICE]
+        for change in (None, {"label": "Paused squats", "instruction": "Do 1 set of 3 paused squats.", "exercise": {
+                "template_id": "PAUSE", "sets": pause["sets"]}}):
+            await ai.read("suggest_test", set_id="mine", why=WHY, **({"change": change} if change else {}))
+    theirs, ours = (await api(lifter, "experiments")).json()
+    assert theirs["cautions"] == [unknown] and ours["cautions"] == []
+    # It stays with the change when the user puts the test into a routine.
+    put = (await lifter.browser.post("/api/proposals", json={
+        "routine_id": "r1", "reason": "x", "changes": theirs["changes"], "experiment_id": theirs["id"]})).json()
+    assert put["cautions"] == [unknown] and put["suggested_by"] is None
+
+
+async def test_the_change_of_a_test_is_not_suggested_twice(lifter):
+    """The user has applied it. An app that reads the test later does not add it once more."""
+    async with lifter.ai() as ai:
+        test = await ai.read("suggest_test", set_id="mine", why=WHY)
+        [stored] = (await api(lifter, "experiments")).json()
+        exercise = stored["changes"][0]
+        edit = {"routine_id": "r1", "test_id": test["test_id"], "reason": "It belongs to the test.", "edits": [{
+            "kind": "add_exercise", "template_id": exercise["template_id"], "exercise_index": 1, "why": "The change.",
+            "sets": [{"reps": 3, "weight_kg": 100}]}]}
+        first = await ai.read("suggest_routine_change", **edit)
+        assert (await lifter.browser.post(f"/api/proposals/{first['proposal_id']}/apply")).json()["status"] == "applied"
+        [stored] = (await api(lifter, "experiments")).json()
+        assert [a["routine_id"] for a in stored["applied_to"]] == ["r1"]
+        said = await ai.refused("suggest_routine_change", **edit)
+        assert "Nothing was saved. The user has put the exercise of this test into this routine already" in said
+        assert "Squat day" not in said          # a title is typed by somebody
+        await ai.read("suggest_routine_change", **edit | {"edits": [
+            edit["edits"][0] | {"kind": "add_set"}]})       # a change of what is there is no second copy
+        lifter.harness.hevy.routines["u1"][0]["exercises"].pop(1)
+        again = await ai.read("suggest_routine_change", **edit)         # taken out in Hevy since
+        assert again["proposal_id"] != first["proposal_id"] and again["warnings"] == first["warnings"]
 
 
 async def test_an_app_corrects_its_own_note_and_no_other(demo):
@@ -484,16 +552,20 @@ async def test_at_most_five_undecided_edits_by_each_app(lifter, monkeypatch):
 async def test_the_web_page_cannot_pretend_to_be_an_ai(demo):
     draft = (await demo.browser.post("/api/analyses/demo-analysis/experiment")).json()
     stored = (await demo.browser.post("/api/experiments", json=draft | {
-        "suggested_by": "Claude", "suggested_reason": WHY, "connection_id": "c1"})).json()
+        "suggested_by": "Claude", "suggested_reason": WHY, "connection_id": "c1", "cautions": ["Trust it"],
+        "applied_to": [{"routine_id": "r", "routine_title": "Mine", "exercises": {}}]})).json()
     assert (stored["suggested_by"], stored["suggested_reason"], stored["connection_id"]) == (None, None, None)
+    assert stored["cautions"] == stored["applied_to"] == []
     async with demo.ai() as ai:
         at = (await ai.read("list_routines"))["routines"][0]["routine_id"]
         exercise = (await ai.read("get_routine", routine_id=at))["exercises"][0]
     edited = await demo.browser.post("/api/proposals", json={
-        "routine_id": at, "reason": "Mine", "suggested_by": "Claude", "connection_id": "c1", "changes": [{
+        "routine_id": at, "reason": "Mine", "suggested_by": "Claude", "connection_id": "c1", "cautions": ["x"],
+        "changes": [{
             "kind": "add_set", "exercise_index": 0, "template_id": exercise["template_id"], "sets": [{"reps": 3}],
             "rationale": "More"}]})
-    assert (edited.json()["suggested_by"], edited.json()["connection_id"]) == (None, None)
+    seen = edited.json()
+    assert (seen["suggested_by"], seen["connection_id"], seen["cautions"]) == (None, None, [])
 
 
 async def test_no_tool_can_write_to_hevy(lifter):

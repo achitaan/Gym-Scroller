@@ -300,8 +300,14 @@ def test_demo_lifter_reads_as_one_story():
     now = datetime(2026, 12, 25, 12, tzinfo=UTC)
     log = lifter.workouts(now)
     filmed, tested = seed._filmed_set(log, now), seed._finished_experiment(log, now)
+    miss = next(w for w in log if w.id == filmed.linked_workout_id)
+    assert filmed.created_at.date() == miss.start_time.date() < now.date()      # filmed on the day it was missed
+    assert miss.start_time < filmed.created_at <= now
+    assert not any(w.start_time > miss.start_time and e.ref == f"workout:{w.id}" for w in log
+                   for h in filmed.failure.hypotheses for e in [*h.evidence, *h.counter_evidence])
     b = coach(log, now.date(), [filmed], [tested], DEMO_TEMPLATES)
     first, second, _ = b.recommendations
+    assert any(filmed.failure.open_because in limit for limit in first.limits)
     assert first.kind == "experiment" and first.lift is Lift.squat and first.evidence[0].ref == "analysis:demo-analysis"
     assert first.experiment.changes[0].template_id == "demo-pause-squat"
     assert second.lift is Lift.bench and second.title.startswith("Keep your back-off")

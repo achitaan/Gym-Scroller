@@ -1,8 +1,9 @@
 """Does the leading explanation match the cause a set was simulated with? ``python -m eval.causes --out eval/results``
 
-Six kinds of sets whose cause is known because we made them. The table compares the ranking with and without the weight
-that counter-evidence takes off (``failure.COUNTER_SHARE``). How each cause shows in a bar path is our idea of it, so
-this tests that the ranking follows from the measurements. It cannot show that real misses look like this.
+Eight kinds of sets whose cause is known because we made them. The first tables compare the ranking with and without the
+weight that counter-evidence takes off (``failure.COUNTER_SHARE``). The last ones ask how often the leading explanation
+is the true one when the app calls it settled, and when it does not. How each cause shows in a bar path is our idea of
+it, so this tests that the ranking follows from the measurements. It cannot show that real misses look like this.
 """
 from __future__ import annotations
 
@@ -28,6 +29,7 @@ CAUSES = {
     "bar path, all made": FailurePattern.bar_drift,
     "load too heavy, missed": FailurePattern.load_jump,
     "easy set": FailurePattern.inconclusive,
+    "weak position, all made": FailurePattern.grind_sticking,       # last, because the place in this list is a seed
 }
 
 
@@ -65,15 +67,17 @@ def run(sets_per_lift: int, seed: int, counter_share: float) -> dict[str, dict]:
     try:
         rows = {}
         for row, (cause, truth) in enumerate(CAUSES.items()):
-            led, support, objected = Counter(), [], 0
+            led, support, objected, verdicts = Counter(), [], 0, []
             for k in range(sets_per_lift * len(Lift)):
                 lift = list(Lift)[k % len(Lift)]
-                ranked = _set(cause, lift, np.random.default_rng([seed, row, k])).failure.hypotheses
+                found = _set(cause, lift, np.random.default_rng([seed, row, k])).failure
+                ranked = found.hypotheses
+                verdicts.append((found, truth, cause.endswith("missed")))
                 led[ranked[0].pattern] += 1
                 support.append(next((h.likelihood for h in ranked if h.pattern is truth), 0.0))
                 objected += any(h.pattern is truth and h.counter_evidence for h in ranked)
             rows[cause] = {"led": led, "right": led[truth] / len(support), "support": float(np.mean(support)),
-                           "objected": objected / len(support)}
+                           "objected": objected / len(support), "verdicts": verdicts}
         return rows
     finally:
         failure.COUNTER_SHARE = usual
@@ -92,6 +96,39 @@ def table(rows: dict[str, dict]) -> list[str]:
                         f"{np.mean([r['support'] for r in rows.values()]):.3f}."]
 
 
+def settled_table(rows: dict[str, dict]) -> list[str]:
+    """Only sets where a cause leads. "This clip cannot settle it" makes no claim that could be wrong."""
+    named = [v for r in rows.values() for v in r["verdicts"]
+             if v[0].hypotheses[0].pattern is not FailurePattern.inconclusive]
+    stops = [(f, truth) for f, truth, missed in named
+             if missed and f.hypotheses[0].pattern is FailurePattern.grind_sticking]
+    others = [(f, truth) for f, truth, missed in named
+              if not (missed and f.hypotheses[0].pattern is FailurePattern.grind_sticking)]
+
+    def clear(factor: float) -> list:
+        return [(f, t) for f, t in stops if all(f.hypotheses[0].likelihood >= factor * h.likelihood
+                                                for h in f.hypotheses[1:])]
+
+    def line(name: str, group: list) -> str:
+        right = sum(f.hypotheses[0].pattern is t for f, t in group)
+        second = sum(f.runner_up is t for f, t in group)
+        share = (lambda n: f"{n} ({n / len(group):.0%})") if group else (lambda n: "0")
+        return f"| {name} | {len(group)} | {share(right)} | {share(second)} | {share(len(group) - right - second)} |"
+
+    shipped = stops + others
+    return ["| Sets where a cause leads | Sets | The lead was right | The runner-up was right | Neither |",
+            "| --- | --- | --- | --- | --- |",
+            line("settled", [x for x in shipped if x[0].settled]),
+            line("not settled", [x for x in shipped if not x[0].settled]),
+            line("not settled, a sticking point after a miss", [x for x in stops if not x[0].settled]),
+            line("not settled, all others", [x for x in others if not x[0].settled]), "",
+            "A sticking point after a miss is never called settled. Without that exception, these would have been:", "",
+            "| Lead has at least | Sets | The lead was right |", "| --- | --- | --- |",
+            *(f"| {k:g} times the support of every other line | {len(g)} | "
+              f"{sum(f.hypotheses[0].pattern is t for f, t in g) / max(1, len(g)):.0%} |"
+              for k in (failure.CLEAR_LEAD, 3.0) for g in [clear(k)])]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("eval/results"))
@@ -102,7 +139,9 @@ def main() -> None:
              f"Seed {args.seed}, {args.sets * len(Lift)} sets per row. The columns count which explanation led.", ""]
     for title, share in (("Counter-evidence listed but without weight", 0.0),
                          (f"As shipped: a misfit takes {failure.COUNTER_SHARE:.0%} off", failure.COUNTER_SHARE)):
-        lines += [f"## {title}", "", *table(run(args.sets, args.seed, share)), ""]
+        rows = run(args.sets, args.seed, share)
+        lines += [f"## {title}", "", *table(rows), ""]
+    lines += ["## Is the leading explanation settled?", "", *settled_table(rows), ""]
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "causes.md").write_text("\n".join(lines))
     print("\n".join(lines))

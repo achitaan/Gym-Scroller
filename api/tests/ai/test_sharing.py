@@ -1,7 +1,7 @@
 """An app that may see filmed sets only must not learn anything that came from Hevy."""
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -244,3 +244,15 @@ def test_without_the_log_the_explanations_are_worked_out_again():
     assert seen.failure == again and all(e.source != "hevy" for h in again.hypotheses
                                          for e in [*h.evidence, *h.counter_evidence])
     assert camera_only(filmed(linked_workout_id=None, load_kg=150.0)).load_kg == 150.0
+
+
+def test_without_the_log_the_verdict_does_not_tell_that_there_is_one():
+    source = filmed(id="x", linked_workout_id="w1", load_kg=150.0)
+    lighter = SimilarSet(workout_id="w0", workout_title="", day=date(2026, 12, 1), exercise_title="", similarity=0.9,
+                         set=LoggedSet(index=0, weight_kg=140, reps=4), why="")
+    with_log = explain(source.lift, source.trajectory, source.reps, source.metrics, source.comparison, 150.0, [lighter],
+                       source.issues)
+    assert with_log.runner_up is FailurePattern.load_jump and "the load was a big jump" in with_log.summary
+    seen = camera_only(source.model_copy(update={"failure": with_log})).failure
+    assert not seen.settled and seen.runner_up is FailurePattern.fatigue_decay
+    assert "load" not in seen.summary + seen.open_because and "you slowed down over the set" in seen.open_because

@@ -88,11 +88,12 @@ async def leave_note(call: Call, daily: Quota, title: str, body: str, refs: list
     sets, tests = (list(dict.fromkeys(name for kind, name in named if kind == k)) for k in ("set", "test"))
     set_id = set_id or (sets[0] if len(sets) == 1 else None)
     test_id = test_id or (tests[0] if len(tests) == 1 else None)
-    about_example = [name == demo.EXAMPLE_ID for name in (*sets, *([set_id] if set_id else []))]
+    filmed = {name: await call.filmed_set(name) for name in dict.fromkeys([*sets, *([set_id] if set_id else [])])}
+    # By the set that was found: "set:example" and " example " open it too.
+    about_example = [a.id == demo.EXAMPLE_ID for a in filmed.values()]
     if any(about_example) and (not all(about_example) or test_id or any(kind == "lift" for kind, _ in named)):
         raise invalid("Nothing was saved. The example shows a synthetic lifter. Keep it apart from what belongs to the "
                       "user.")
-    filmed = {name: await call.filmed_set(name) for name in dict.fromkeys([*sets, *([set_id] if set_id else [])])}
     test = None
     if test_id:
         call.need_training("Tests are")

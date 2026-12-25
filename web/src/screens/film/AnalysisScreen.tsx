@@ -148,8 +148,8 @@ function Analysis({ analysis: a }: { analysis: SetAnalysis }) {
 
   const top = topSpeed(traj, reps);
   const { headline, rest } = finding(a);
-  // The cause and the comparison have their own places on this page.
-  const detail = rest.filter((t) => !(cause && t.toLowerCase().includes(cause.title.toLowerCase())) && !(comparison && t.includes("reference rep"))).join(" ");
+  // The cause, how open it is and the comparison have their own places on this page.
+  const detail = rest.filter((t) => t !== failure.open_because && !(cause && t.toLowerCase().includes(cause.title.toLowerCase())) && !(comparison && t.includes("reference rep"))).join(" ");
   const limits = failure.limits.filter((l) => !a.issues.some((i) => i.message === l));
   const blocking = a.issues.filter((i) => i.severity === "blocking");
   const warnings = a.issues.filter((i) => i.severity === "warn");
@@ -197,7 +197,7 @@ function Analysis({ analysis: a }: { analysis: SetAnalysis }) {
                 <dd><span>Rep {subject.index}, {stall.toFixed(1)} s</span><Button size="sm" variant="secondary" aria-label="Show the moment" onClick={() => jump(stall, subject.index)}>Show</Button></dd>
               </div>
             )}
-            {cause && <div><dt>Points to</dt><dd>{cause.title}</dd></div>}
+            {cause && <div><dt>Points to</dt><dd><span>{cause.title}</span>{failure.open_because && <span className="find-open">{failure.open_because}</span>}</dd></div>}
             {cause && (example ? (
               <div>
                 <dt>Your turn</dt>
@@ -230,7 +230,8 @@ function Analysis({ analysis: a }: { analysis: SetAnalysis }) {
           <HearLift analysis={a} head={head} playing={player.playing} />
           <div className="viz stage-key">
             <SpeedKey top={top} />
-            {top != null && <span>Shaded band: one standard deviation</span>}
+            {reps.length > 0 && <span><i className="key-rep" />A rep, on the way up</span>}
+            {top != null && traj.v_sigma_mps && <span><i className="key-sigma" />One standard deviation around the line</span>}
             {stall != null && <span><i className="key-stick" />Sticking point</span>}
             {hasGaps && <span><i className="key-gap" />Bar not seen</span>}
           </div>
@@ -243,7 +244,7 @@ function Analysis({ analysis: a }: { analysis: SetAnalysis }) {
           <h2>{lead.pattern === "inconclusive" ? "What this clip can say" : "What the video points to"}</h2>
           <div className="stack-lg">
             <Hypothesis h={lead} lead onRef={seeRep} />
-            {cause && <p className="muted">One set cannot prove a cause. A test in your own training shows whether the fix helps you.</p>}
+            {cause && <p className="muted">One set cannot prove a cause. {example ? "Only a test in this lifter's own training would show whether the fix helps." : "A test in your own training shows whether the fix helps you."}</p>}
             {others.length > 0 && (
               <details className="more">
                 <summary>{others.length} other {others.length === 1 ? "explanation" : "explanations"} considered</summary>

@@ -7,10 +7,11 @@ import { ArmPlot } from "@/ui/charts/ArmPlot";
 import { longDate, shortDate } from "@/ui/dates";
 import { formatMeasure, useUnits } from "@/ui/units";
 import { chance, LIFT_NAME, plural, PLUS_MINUS, STATUS } from "@/ui/words";
+import { list } from "./calls/words";
 import { AboutTest } from "./coach/About";
-import { testQuestion, theApp } from "./coach/appName";
+import { quoted, testQuestion, theApp } from "./coach/appName";
 import { Suggested } from "./coach/Words";
-import { ProposalReview, RoutineSheet } from "./RoutineEdit";
+import { Cautions, ProposalReview, RoutineSheet } from "./RoutineEdit";
 import { EvidenceList, Limits, Loaded } from "./shared";
 
 const counts = (e: Experiment) => {
@@ -122,7 +123,8 @@ function Detail({ e }: { e: Experiment }) {
   const active = e.status === "running" || e.status === "ready_to_read";
   const over = e.status === "concluded" || e.status === "abandoned";
   const theirChange = !!e.suggested_by && !e.evidence?.length;     // no finding of ours led to it: the app chose the change itself
-  const hasEdits = (e.changes ?? []).length > 0;
+  const canPut = (e.changes ?? []).length > 0 && (e.status === "proposed" || active);
+  const placed = (e.applied_to ?? []).map((a) => quoted(a.routine_title));
 
   return (
     <article className="test">
@@ -179,10 +181,12 @@ function Detail({ e }: { e: Experiment }) {
             <div><dt>Pass mark</dt><dd>{e.metric_label} has to be {e.higher_is_better ? "higher" : "lower"} by at least <strong className="inline">{min?.value} {min?.unit}</strong> on average, beyond any trend you were already on.</dd></div>
             <div><dt>Length</dt><dd>{plural(e.sessions_per_arm, "session")} with the change. {!over && e.takes} {over ? "It ended with" : "Now at"} {c.baseline} baseline and {c.intervention} test.</dd></div>
           </dl>
+          {canPut && <Cautions items={e.cautions} />}
+          {canPut && placed.length > 0 && <p className="placed"><Icon name="check" width={18} height={18} /><span>This change is already in {list(placed)}.</span></p>}
           <div className="actions">
             {e.status === "proposed" && <Button block busy={act.busy} onClick={() => void act.run("start")}>Start this test</Button>}
             {e.status === "ready_to_read" && <Button block busy={act.busy} onClick={() => void act.run("conclude")}>Read the result</Button>}
-            {hasEdits && (e.status === "proposed" || active) && <Button block variant="secondary" onClick={() => setPutting(true)}>Put it in my routine</Button>}
+            {canPut && <Button block variant={placed.length ? "quiet" : "secondary"} onClick={() => setPutting(true)}>{placed.length ? "Put it in another routine" : "Put it in my routine"}</Button>}
             {e.status === "running" && <Button block variant="quiet" busy={act.busy} onClick={() => void act.run("conclude")}>Read early</Button>}
             {(active || e.status === "proposed") && (leaving === "asking"
               ? <div className="row"><Button size="sm" variant="danger" busy={act.busy} onClick={() => void act.run("abandon")}>Yes, abandon it</Button><Button size="sm" variant="quiet" autoFocus onClick={() => setLeaving("kept")}>Keep it</Button></div>

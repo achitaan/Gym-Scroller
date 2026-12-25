@@ -136,11 +136,26 @@ After a set the app ranks explanations: a weak position, fatigue, the bar path, 
 simulates sets with one known cause (90 per row) and counts how often that cause leads. The full tables are in
 [`eval/results/causes.md`](../eval/results/causes.md).
 
-- Made sets: the right one led in 82 to 100% of sets.
+- Made sets: the right one led in 76 to 100% of sets.
 - Missed sets: a weak position always led when it was the cause. For the other causes it led far too often: the right one led in 29% of
   sets missed through fatigue, 13% missed through the bar path and 57% missed because the load was too heavy.
-- A measured fact that does not fit an explanation takes 25% off its support. That raised the share over all rows from 57% to 67%. No
-  row got worse. The 25% was set by hand.
+- A measured fact that does not fit an explanation takes 25% off its support. That raised the share over all rows from 59% to 68%. One
+  row lost one set of 90, none lost more. The 25% was set by hand.
+
+The app also says whether the leading explanation is settled. The rule: it needs at least twice the support of every other line, "this
+clip cannot settle it" included, and a sticking point after a miss is never settled. The factor of two was set by hand and not tuned.
+
+| In sets where a cause leads | Sets | The lead was right | The named runner-up was right |
+|---|---|---|---|
+| Settled | 124 | 100% | |
+| Not settled | 456 | 60% | 19% |
+| ... of these, a sticking point after a miss | 270 | 33% | 31% |
+| ... of these, all others | 186 | 98% | 2% |
+
+- **After a miss nothing was ever settled**, in 360 sets. All 124 settled sets were made sets.
+- The exception for a sticking point is there because every missed rep stops somewhere, whatever stopped it. By the factor alone, 185
+  of those 270 would have been settled, and the lead was right in only 49% of them. A factor of three would still give 68%.
+- "Not settled" is too careful for all other leads: they were nearly always right.
 
 How each cause looks in a video is our own idea, both in the simulator and in the rules. So this shows that the rules do what we
 meant, not that they are right about real lifters. After a miss, the page says next to the finding that a sticking point comes out on top

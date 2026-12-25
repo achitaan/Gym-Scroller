@@ -91,6 +91,10 @@ REOPENED = ("You called this set before, so that call is open again and its numb
             "plate step away counts as the same set.")
 UNSETTLED = ("A workout had settled this call and has since been changed or deleted in Hevy. The numbers stand, and no "
              "new ones are taken.")
+NOTHING_TO_CALL = (
+    f"The app can call a barbell squat, bench press or deadlift once your log has {MIN_SESSIONS} workouts with it in "
+    f"the last {WINDOW_DAYS // 7} weeks, the newest no more than {STALE_DAYS // 7} weeks old. It has that for none of "
+    "the three.")
 SYNC_FIRST = f"The {DAYS_TO_SETTLE} days are over. Sync with Hevy to see whether a workout settled it."
 
 
@@ -156,15 +160,9 @@ def gym_strength(progress: LiftProgress, reps: int) -> Strength | None:
     return Strength(mean, mean * relative, mean * ATTEMPT_SIGMA)
 
 
-def forecast(workouts: list[Workout], templates: list[ExerciseTemplate], lift: Lift, weight_kg: float, reps: int,
-             today: date) -> Forecast | str:
-    """The app's chance from everything logged up to today, or the reason why it takes no part."""
-    if reps > MAX_REPS:
-        return f"The app does not call sets above {MAX_REPS} reps. They say too little about strength."
-    recent = [w for w in workouts if (today - w.start_time.date()).days <= MEMORY_DAYS]
-    progress = lift_progress(recent, templates, lift, today)
-    strength = gym_strength(progress, reps)
-    if strength is None:
+def _too_little(progress: LiftProgress, today: date) -> str | None:
+    """Why the app has no number for this lift, whatever the set."""
+    if not progress.points or meet_day_strength(progress) is None:
         return "The app cannot call this. Your last year has no working set of this lift to estimate a max from."
     idle = (today - progress.points[-1].day).days
     if idle > STALE_DAYS:
@@ -173,7 +171,29 @@ def forecast(workouts: list[Workout], templates: list[ExerciseTemplate], lift: L
     if lately < MIN_SESSIONS:
         return (f"The app cannot call this yet. It needs {MIN_SESSIONS} sessions of this lift in the last "
                 f"{WINDOW_DAYS // 7} weeks, and your log has {lately}.")
-    needs = formula(weight_kg, reps)
+    return None
+
+
+def _last_year(workouts: list[Workout], today: date) -> list[Workout]:
+    return [w for w in workouts if (today - w.start_time.date()).days <= MEMORY_DAYS]
+
+
+def no_number(workouts: list[Workout], templates: list[ExerciseTemplate], today: date) -> dict[Lift, str]:
+    """The lifts a call would leave without the app's number. The same rule as in ``forecast``, known beforehand."""
+    recent = _last_year(workouts, today)
+    found = {lift: _too_little(lift_progress(recent, templates, lift, today), today) for lift in Lift}
+    return {lift: reason for lift, reason in found.items() if reason}
+
+
+def forecast(workouts: list[Workout], templates: list[ExerciseTemplate], lift: Lift, weight_kg: float, reps: int,
+             today: date) -> Forecast | str:
+    """The app's chance from everything logged up to today, or the reason why it takes no part."""
+    if reps > MAX_REPS:
+        return f"The app does not call sets above {MAX_REPS} reps. They say too little about strength."
+    progress = lift_progress(_last_year(workouts, today), templates, lift, today)
+    if reason := _too_little(progress, today):
+        return reason
+    strength, needs = gym_strength(progress, reps), formula(weight_kg, reps)
     unrated = sum(p.rpe is None for p in progress.points[-8:]) > len(progress.points[-8:]) / 2
     return Forecast(chance(strength.p_make(needs)), progress.current_e1rm, needs, NO_RPE if unrated else None)
 

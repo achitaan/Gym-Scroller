@@ -84,8 +84,10 @@ async def board(ctx: Context) -> CallBoard:
     def work() -> tuple[CallBoard, list[Verdict]]:
         verdicts = log.verdicts(records, now)
         seen = calls.tell_apart([calls.view(r, v, now) for r, v in zip(records, verdicts, strict=True)])
+        silent = calls.no_number(log.workouts, log.templates, now.date())
         return CallBoard(calls=seen, duels=calls.duels(seen), days_to_settle=calls.DAYS_TO_SETTLE,
                          recent_sets=calls.recent_top_sets(log.workouts, log.templates, now.date()),
+                         no_number=silent, nothing_to_call=calls.NOTHING_TO_CALL if len(silent) == len(Lift) else None,
                          enough_calls=calls.ENOUGH_CALLS), verdicts
     found, verdicts = await asyncio.to_thread(work)
     if done_with or any(v.session and r.closed_at is None for r, v in zip(records, verdicts, strict=True)):

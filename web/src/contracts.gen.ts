@@ -60,6 +60,7 @@ export interface Contracts {
   AiRequest?: AiRequest;
   AnalyseRequest?: AnalyseRequest;
   ApiError?: ApiError;
+  AppliedEdit?: AppliedEdit;
   Attempt?: Attempt;
   BarSample?: BarSample;
   Basis?: Basis;
@@ -155,6 +156,7 @@ export interface AiOverview {
   connections: AiConnection[];
   notes: CoachNote[];
   training_kinds: ("claude" | "chatgpt" | "other")[];
+  filmed_sets: number;
 }
 /**
  * Words by the user's AI app. The evidence is read from the user's own data, never copied from the AI.
@@ -322,6 +324,19 @@ export interface ApiError {
   message: string;
 }
 /**
+ * A routine that got the change of a test through Apply. Clients see only those that still have it.
+ *
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "AppliedEdit".
+ */
+export interface AppliedEdit {
+  routine_id: string;
+  routine_title: string;
+  exercises: {
+    [k: string]: number;
+  };
+}
+/**
  * This interface was referenced by `Contracts`'s JSON-Schema
  * via the `definition` "Attempt".
  */
@@ -412,6 +427,10 @@ export interface CallBoard {
   calls: Call[];
   duels: CallDuel[];
   recent_sets: RecentTopSet[];
+  no_number: {
+    [k: string]: string;
+  };
+  nothing_to_call: string | null;
   days_to_settle: number;
   enough_calls: number;
 }
@@ -538,6 +557,8 @@ export interface Experiment {
   created_at: string;
   suggested_by?: string | null;
   connection_id?: string | null;
+  cautions?: string[];
+  applied_to?: AppliedEdit[];
   suggested_reason?: string | null;
   takes?: string | null;
 }
@@ -637,6 +658,9 @@ export interface FailureAnalysis {
   hypotheses: FailureHypothesis[];
   summary: string;
   limits: string[];
+  settled?: boolean;
+  runner_up?: FailurePattern | null;
+  open_because?: string | null;
 }
 /**
  * This interface was referenced by `Contracts`'s JSON-Schema
@@ -853,6 +877,7 @@ export interface RoutineProposal {
   experiment_id?: string | null;
   suggested_by?: string | null;
   connection_id?: string | null;
+  cautions?: string[];
 }
 /**
  * This interface was referenced by `Contracts`'s JSON-Schema

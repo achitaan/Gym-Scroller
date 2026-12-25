@@ -1,11 +1,17 @@
 import copy
 
 import pytest
+from sqlalchemy import select
 
-from second_attempt.contracts import RoutineChange
+from second_attempt.contracts import AppliedEdit, RoutineChange
 from second_attempt.hevy import normalise
+from second_attempt.routes import experiments
+from second_attempt.routes.proposals import TWICE
+from second_attempt.storage import Repo
+from second_attempt.storage.models import User
 
 from ..fake_hevy import data, schema
+from .test_account import experiment
 
 NEW_SET = {"weight_kg": 107.5, "reps": 3}
 
@@ -132,3 +138,123 @@ async def test_impossible_changes_are_refused(harness):
                    {"kind": "add_exercise", "template_id": "UNKNOWN", "sets": [NEW_SET]}):
         body = {"routine_id": "r1", "reason": "x", "changes": [{"rationale": "x", **change}]}
         assert (await browser.post("/api/proposals", json=body)).status_code == 422
+
+
+PAUSE = {"kind": "add_exercise", "template_id": "PAUSE", "exercise_index": 1, "sets": [NEW_SET], "rationale": "x"}
+
+
+async def with_test(harness, *changes, routines=("r1",)):
+    """A browser and the id of its test. Hevy has the routines."""
+    browser = await connected(harness)
+    harness.hevy.routines["u1"] = [data.routine(i) | {"title": f"Squat day {i}"} for i in routines]
+    await browser.post("/api/sync")
+    claimed = {"routine_id": "r1", "routine_title": "x", "exercises": {"PAUSE": 0, data.SQUAT: 0}}
+    draft = experiment().model_dump(mode="json") | {"changes": changes or [PAUSE], "applied_to": [claimed]}
+    test = (await browser.post("/api/experiments", json=draft)).json()
+    assert test["applied_to"] == []             # only the server fills it in
+    return browser, test
+
+
+async def put(browser, test, routine_id="r1", changes=None):
+    return await browser.post("/api/proposals", json={
+        "routine_id": routine_id, "reason": "test", "changes": changes or test["changes"], "experiment_id": test["id"]})
+
+
+async def applied_to(browser) -> list[tuple[str, str]]:
+    [test] = (await browser.get("/api/experiments")).json()
+    return [(a["routine_id"], a["routine_title"]) for a in test["applied_to"]]
+
+
+async def test_a_test_goes_into_a_routine_once(harness):
+    browser, test = await with_test(harness, routines=("r1", "r2", "r3"))
+    # Three edits wait at the same time, as when the sheet is opened in two tabs.
+    first, second, elsewhere = [(await put(browser, test, r)).json() for r in ("r1", "r1", "r2")]
+    assert await applied_to(browser) == []
+    assert (await browser.post(f"/api/proposals/{first['id']}/apply")).json()["status"] == "applied"
+    assert await applied_to(browser) == [("r1", "Squat day r1")]
+    for refused in [await browser.post(f"/api/proposals/{second['id']}/apply"), await put(browser, test)]:
+        assert refused.status_code == 409
+        assert refused.json() == {"code": "already_there", "message": "This change is already in Squat day r1."}
+    assert len(harness.hevy.puts) == 1
+    states = {p["id"]: p["status"] for p in (await browser.get("/api/proposals")).json()}
+    assert states == {first["id"]: "applied", second["id"]: "stale", elsewhere["id"]: "pending"}
+    assert (await browser.post(f"/api/proposals/{elsewhere['id']}/apply")).json()["status"] == "applied"
+    assert await applied_to(browser) == [("r1", "Squat day r1"), ("r2", "Squat day r2")]
+    # A routine with the exercise that did not get it from this test is not mistaken for one.
+    harness.hevy.routines["u1"][2]["exercises"].append(harness.hevy.routines["u1"][0]["exercises"][1] | {"index": 3})
+    third = await put(browser, test, "r3")
+    assert third.status_code == 200 and third.json()["cautions"] == [TWICE]
+    # What the user does with the test does not lose it.
+    for step in ("start", "abandon"):
+        assert len((await browser.post(f"/api/experiments/{test['id']}/{step}")).json()["applied_to"]) == 2
+
+
+async def test_a_change_the_user_took_out_can_be_put_back(harness):
+    browser, test = await with_test(harness)
+    first = (await put(browser, test)).json()
+    await browser.post(f"/api/proposals/{first['id']}/apply")
+    harness.hevy.routines["u1"][0]["exercises"].pop(1)
+    harness.hevy.routines["u1"][0]["title"] = "Leg day"
+    again = await put(browser, test)            # read fresh, before any sync
+    assert again.status_code == 200 and again.json()["cautions"] == []
+    assert await applied_to(browser) == []
+    assert (await browser.post(f"/api/proposals/{again.json()['id']}/apply")).json()["status"] == "applied"
+    assert await applied_to(browser) == [("r1", "Leg day")]
+    assert (await put(browser, test)).json()["message"] == "This change is already in Leg day."
+    harness.hevy.routines["u1"].clear()
+    await browser.post("/api/sync")
+    assert await applied_to(browser) == []      # the routine is gone
+
+
+async def test_a_second_place_for_an_exercise_is_counted(harness):
+    """A test may add lighter squats to a squat day. Those are not there because squats are."""
+    browser, test = await with_test(harness, PAUSE | {"template_id": data.SQUAT})
+    first = (await put(browser, test)).json()
+    assert first["cautions"] == [TWICE]
+    await browser.post(f"/api/proposals/{first['id']}/apply")
+    assert len(await applied_to(browser)) == 1
+    assert (await put(browser, test)).json()["code"] == "already_there"
+    harness.hevy.routines["u1"][0]["exercises"].pop(1)
+    assert (await put(browser, test)).status_code == 200 and await applied_to(browser) == []
+
+
+async def test_an_edit_that_adds_an_exercise_twice_says_so(harness):
+    browser, test = await with_test(harness)
+    other = {"kind": "remove_set", "exercise_index": 0, "set_index": 2, "rationale": "x"}
+    assert (await propose(browser, PAUSE))["cautions"] == []
+    assert (await propose(browser, PAUSE, PAUSE))["cautions"] == [TWICE]
+    by_hand = await propose(browser, PAUSE)     # names no test
+    await browser.post(f"/api/proposals/{by_hand['id']}/apply")
+    assert await applied_to(browser) == []
+    assert (await put(browser, test)).json()["cautions"] == [TWICE]         # allowed: the user sees it and decides
+    assert (await put(browser, test, changes=[other])).json()["cautions"] == []
+
+
+async def test_a_lost_answer_still_counts_as_applied(harness):
+    browser, test = await with_test(harness)
+    first = (await put(browser, test)).json()
+    await browser.post(f"/api/proposals/{first['id']}/apply")
+    added = harness.hevy.routines["u1"][0]["exercises"].pop(1)
+    second = (await put(browser, test)).json()
+    harness.hevy.routines["u1"][0]["exercises"].insert(1, added)        # the write arrived, the answer did not
+    harness.hevy.routines["u1"][0]["updated_at"] = "2026-12-02T10:00:00Z"
+    done = await browser.post(f"/api/proposals/{second['id']}/apply")
+    assert done.status_code == 200, done.text
+    assert len(harness.hevy.puts) == 1 and len(await applied_to(browser)) == 1
+
+
+async def test_counting_sessions_does_not_undo_an_apply(harness, monkeypatch):
+    """Reading the tests stores the sessions it counted. An Apply that came in between is newer than what it read."""
+    browser, test = await with_test(harness)
+    monkeypatch.setattr(experiments.experiments, "observe", lambda e, *_: e.model_copy(update={"takes": "Counted."}))
+    await browser.post(f"/api/experiments/{test['id']}/start")
+    async with harness.services.sessions() as db:
+        repo = Repo(db, (await db.scalars(select(User.id))).one())
+        read = (await repo.experiment(test["id"])).model_copy(update={"takes": None})
+        newer = read.model_copy(update={"applied_to": [
+            AppliedEdit(routine_id="r1", routine_title="Squat day", exercises={"PAUSE": 1})]})
+        await repo.save_experiment(newer)
+        assert [e.takes for e in await experiments.refresh(repo, [read])] == ["Counted."]
+        assert await repo.experiment(test["id"]) == newer
+        await experiments.refresh(repo, [newer])
+        assert (await repo.experiment(test["id"])).takes == "Counted."

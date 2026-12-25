@@ -35,15 +35,19 @@ function Board({ board }: { board: CallBoard }) {
   const open = board.calls.filter((c) => c.status === "open");
   const done = board.calls.filter(settled);
   const heading = useKeepFocus(open.length);
+  // Without a lift to call there is nobody to compare and nothing to replay, so the page only says what is missing.
+  if (board.nothing_to_call && !board.calls.length) return <div className="calls"><NothingToCall why={board.nothing_to_call} /></div>;
   return (
     <div className="calls">
       <div className="calls-main">
         {open.map((c) => <OpenCall key={c.id} call={c} isNew={c.id === made} />)}
-        <section aria-labelledby="new-h">
-          <h2 id="new-h" ref={heading} tabIndex={-1}>{open.length ? "Call another set" : "Which set?"}</h2>
-          <NewCall board={board} onMade={(c) => setMade(c.id)} />
-          {session.is_demo && <p className="quiet call-demo">This lifter is synthetic and logs no new workouts, so a call you make here stays open.</p>}
-        </section>
+        {board.nothing_to_call ? <NothingToCall why={board.nothing_to_call} /> : (
+          <section aria-labelledby="new-h">
+            <h2 id="new-h" ref={heading} tabIndex={-1}>{open.length ? "Call another set" : "Which set?"}</h2>
+            <NewCall board={board} onMade={(c) => setMade(c.id)} />
+            {session.is_demo && !open.length && <p className="quiet call-demo">This lifter is synthetic and logs no new workouts, so a call you make here stays open.</p>}
+          </section>
+        )}
       </div>
       <div className="calls-side">
         <Scoreboard board={board} />
@@ -56,5 +60,14 @@ function Board({ board }: { board: CallBoard }) {
       </section>
       <Replay />
     </div>
+  );
+}
+
+function NothingToCall({ why }: { why: string }) {
+  return (
+    <section aria-labelledby="new-h">
+      <h2 id="new-h">No lift to call yet</h2>
+      <p className="muted">{why}</p>
+    </section>
   );
 }

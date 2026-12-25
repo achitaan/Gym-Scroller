@@ -1,4 +1,5 @@
-import type { Call, CallDuel, Caller, CallGuess } from "@/contracts";
+import type { Call, CallBoard, CallDuel, Caller, CallGuess, Lift } from "@/contracts";
+import { LIFTS } from "@/ui/words";
 import { callerApp } from "../coach/appName";
 
 export const EASE = 5;           // points per press of a button; the slider and the arrow keys go one by one
@@ -62,13 +63,20 @@ export const duelTitle = (d: CallDuel) => `${nameOf(d.a)} and ${nameOf(d.b, fals
 export const callPrompt = (id: string) =>
   `Use Second Attempt and look at my open call ${id}. Read my recent training of that lift, decide how likely I am to make the set, and record your number with one reason. Do not guess what the app or I said.`;
 
+/** The lift a new call starts with: the one asked for, else the first with recent sets that the app has a number for. */
+export function firstLift(board: Pick<CallBoard, "recent_sets" | "no_number">, asked: string | null): Lift {
+  const able = [...board.recent_sets.map((s) => s.lift), ...LIFTS].find((l) => !board.no_number[l]);
+  return LIFTS.find((l) => l === asked) ?? able ?? "squat";
+}
+
 const WEEK_MS = 7 * 86_400_000;
-export type News = { kind: "waiting" | "settled"; call: Call } | { kind: "none" };
-/** What Today should mention: a call that waits for a number first, then a fresh result. */
-export function news(calls: Call[], now: number): News {
+export type News = { kind: "waiting" | "settled"; call: Call } | { kind: "invite" } | { kind: "none" };
+/** What Today should mention: a call that waits for a number, a fresh result, or the invitation if any lift can be called. */
+export function news({ calls, nothing_to_call }: Pick<CallBoard, "calls" | "nothing_to_call">, now: number): News {
   const waiting = calls.find((c) => c.needs_your_number);
   if (waiting) return { kind: "waiting", call: waiting };
   const fresh = calls.filter((c) => settled(c) && ownNumber(c) && now - Date.parse(c.settled_on ?? "") < WEEK_MS)
     .sort((a, b) => Date.parse(b.settled_on!) - Date.parse(a.settled_on!))[0];
-  return fresh ? { kind: "settled", call: fresh } : { kind: "none" };
+  if (fresh) return { kind: "settled", call: fresh };
+  return { kind: nothing_to_call ? "none" : "invite" };
 }
