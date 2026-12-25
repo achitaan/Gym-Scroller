@@ -1,0 +1,192 @@
+"""All reads and writes of user data. A Repo is bound to one user; nothing here can span users."""
+from __future__ import annotations
+
+from collections.abc import Iterable, Sequence
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..contracts import (
+    BodyWeight,
+    ExerciseTemplate,
+    Experiment,
+    Lift,
+    Routine,
+    RoutineProposal,
+    SetAnalysis,
+    Workout,
+)
+from .models import (
+    AnalysisRow,
+    Base,
+    BodyWeightRow,
+    BrowserSession,
+    ExperimentRow,
+    ProposalRow,
+    RoutineRow,
+    TemplateRow,
+    User,
+    WorkoutRow,
+)
+
+BATCH = 500     # keeps multi-row inserts below SQLite's and asyncpg's bound-parameter limits
+
+
+class Repo:
+    def __init__(self, db: AsyncSession, user_id: str):
+        self.db, self.user_id = db, user_id
+
+    async def user(self) -> User | None:
+        return await self.db.get(User, self.user_id, populate_existing=True)
+
+    # ---------- workouts ----------
+    async def workouts(self, limit: int | None = None, before: datetime | None = None) -> list[Workout]:
+        query = (select(WorkoutRow.doc).where(WorkoutRow.user_id == self.user_id)
+                 .order_by(WorkoutRow.start_time.desc(), WorkoutRow.id))
+        if before:
+            query = query.where(WorkoutRow.start_time < before)
+        if limit:
+            query = query.limit(limit)
+        return [Workout.model_validate(doc) for doc in await self.db.scalars(query)]
+
+    async def workout(self, workout_id: str) -> Workout | None:
+        row = await self._row(WorkoutRow, workout_id)
+        return Workout.model_validate(row.doc) if row else None
+
+    async def workout_count(self) -> int:
+        query = select(func.count()).select_from(WorkoutRow).where(WorkoutRow.user_id == self.user_id)
+        return await self.db.scalar(query) or 0
+
+    async def oldest_start(self) -> datetime | None:
+        return await self.db.scalar(select(func.min(WorkoutRow.start_time)).where(WorkoutRow.user_id == self.user_id))
+
+    async def save_workouts(self, workouts: Iterable[Workout], replace_all: bool = False) -> None:
+        if replace_all:
+            await self._clear(WorkoutRow)
+        await self._upsert(WorkoutRow, [
+            {"id": w.id, "start_time": w.start_time, "doc": w.model_dump(mode="json")} for w in workouts])
+
+    async def delete_workouts(self, ids: Iterable[str]) -> None:
+        for workout_id in ids:
+            await self._delete(WorkoutRow, workout_id)
+
+    # ---------- templates, routines, body weight ----------
+    async def templates(self) -> list[ExerciseTemplate]:
+        docs = await self.db.scalars(select(TemplateRow.doc).where(TemplateRow.user_id == self.user_id))
+        return sorted((ExerciseTemplate.model_validate(d) for d in docs), key=lambda t: (t.title.lower(), t.id))
+
+    async def replace_templates(self, templates: Iterable[ExerciseTemplate]) -> None:
+        await self._clear(TemplateRow)
+        await self._upsert(TemplateRow, [{"id": t.id, "doc": t.model_dump(mode="json")} for t in templates])
+
+    async def save_template(self, template: ExerciseTemplate) -> None:
+        await self._upsert(TemplateRow, [{"id": template.id, "doc": template.model_dump(mode="json")}])
+
+    async def routines(self) -> list[Routine]:
+        docs = await self.db.scalars(select(RoutineRow.doc).where(RoutineRow.user_id == self.user_id)
+                                     .order_by(RoutineRow.position, RoutineRow.id))
+        return [Routine.model_validate(doc) for doc in docs]
+
+    async def routine(self, routine_id: str) -> Routine | None:
+        row = await self._row(RoutineRow, routine_id)
+        return Routine.model_validate(row.doc) if row else None
+
+    async def replace_routines(self, routines: Iterable[Routine]) -> None:
+        await self._clear(RoutineRow)
+        await self._upsert(RoutineRow, [
+            {"id": r.id, "position": i, "doc": r.model_dump(mode="json")} for i, r in enumerate(routines)])
+
+    async def save_routine(self, routine: Routine) -> None:
+        row = await self._row(RoutineRow, routine.id)
+        await self._upsert(RoutineRow, [{"id": routine.id, "position": row.position if row else 0,
+                                         "doc": routine.model_dump(mode="json")}])
+
+    async def body_weights(self) -> list[BodyWeight]:
+        rows = await self.db.scalars(select(BodyWeightRow).where(BodyWeightRow.user_id == self.user_id)
+                                     .order_by(BodyWeightRow.day.desc()))
+        return [BodyWeight(day=row.day, weight_kg=row.weight_kg) for row in rows]
+
+    async def replace_body_weights(self, weights: Iterable[BodyWeight]) -> None:
+        await self._clear(BodyWeightRow)
+        await self._upsert(BodyWeightRow, [{"day": w.day, "weight_kg": w.weight_kg} for w in weights], keys=("day",))
+
+    # ---------- analyses ----------
+    async def analyses(self, lift: Lift | None = None, limit: int | None = 50) -> list[SetAnalysis]:
+        query = (select(AnalysisRow.doc).where(AnalysisRow.user_id == self.user_id)
+                 .order_by(AnalysisRow.created_at.desc(), AnalysisRow.id).limit(limit))
+        if lift:
+            query = query.where(AnalysisRow.lift == lift.value)
+        return [SetAnalysis.model_validate(doc) for doc in await self.db.scalars(query)]
+
+    async def analysis(self, analysis_id: str) -> SetAnalysis | None:
+        row = await self._row(AnalysisRow, analysis_id)
+        return SetAnalysis.model_validate(row.doc) if row else None
+
+    async def save_analysis(self, analysis: SetAnalysis) -> None:
+        await self._upsert(AnalysisRow, [{"id": analysis.id, "created_at": analysis.created_at,
+                                          "lift": analysis.lift.value, "doc": analysis.model_dump(mode="json")}])
+
+    async def delete_analysis(self, analysis_id: str) -> bool:
+        return await self._delete(AnalysisRow, analysis_id)
+
+    # ---------- experiments, proposals ----------
+    async def experiments(self) -> list[Experiment]:
+        return [Experiment.model_validate(doc) for doc in await self._newest(ExperimentRow)]
+
+    async def experiment(self, experiment_id: str) -> Experiment | None:
+        row = await self._row(ExperimentRow, experiment_id)
+        return Experiment.model_validate(row.doc) if row else None
+
+    async def save_experiment(self, experiment: Experiment) -> None:
+        await self._save_dated(ExperimentRow, experiment)
+
+    async def proposals(self) -> list[RoutineProposal]:
+        return [RoutineProposal.model_validate(doc) for doc in await self._newest(ProposalRow)]
+
+    async def proposal(self, proposal_id: str) -> RoutineProposal | None:
+        row = await self._row(ProposalRow, proposal_id)
+        return RoutineProposal.model_validate(row.doc) if row else None
+
+    async def save_proposal(self, proposal: RoutineProposal) -> None:
+        await self._save_dated(ProposalRow, proposal)
+
+    # ---------- helpers ----------
+    async def _row(self, table: type[Base], row_id: str) -> Any | None:
+        return await self.db.get(table, (self.user_id, row_id), populate_existing=True)
+
+    async def _newest(self, table: Any) -> Sequence[dict[str, Any]]:
+        return (await self.db.scalars(select(table.doc).where(table.user_id == self.user_id)
+                                      .order_by(table.created_at.desc(), table.id))).all()
+
+    async def _save_dated(self, table: type[Base], item: Experiment | RoutineProposal) -> None:
+        await self._upsert(table, [{"id": item.id, "created_at": item.created_at, "doc": item.model_dump(mode="json")}])
+
+    async def _clear(self, table: Any) -> None:
+        await self.db.execute(delete(table).where(table.user_id == self.user_id))
+
+    async def _delete(self, table: Any, row_id: str) -> bool:
+        result = await self.db.execute(delete(table).where(table.user_id == self.user_id, table.id == row_id))
+        return result.rowcount > 0
+
+    async def _upsert(self, table: type[Base], rows: list[dict[str, Any]], keys: tuple[str, ...] = ("id",)) -> None:
+        unique = {tuple(row[k] for k in keys): {"user_id": self.user_id, **row} for row in rows}
+        rows = list(unique.values())        # a page shift in Hevy can return the same item twice
+        insert = pg_insert if self.db.get_bind().dialect.name == "postgresql" else sqlite_insert
+        for start in range(0, len(rows), BATCH):
+            statement = insert(table).values(rows[start:start + BATCH])
+            updates = {c: statement.excluded[c] for c in rows[0] if c not in {"user_id", *keys}}
+            await self.db.execute(statement.on_conflict_do_update(index_elements=["user_id", *keys], set_=updates))
+
+
+async def purge_user(db: AsyncSession, user_id: str) -> None:
+    """Deletes the user and, through ON DELETE CASCADE, every row that belongs to them."""
+    await db.execute(delete(User).where(User.id == user_id))
+
+
+async def purge_expired(db: AsyncSession, now: datetime) -> None:
+    await db.execute(delete(User).where(User.is_demo.is_(True), User.expires_at < now))
+    await db.execute(delete(BrowserSession).where(BrowserSession.expires_at < now))

@@ -1,0 +1,59 @@
+/* Speed ramp: one meaning, slow is red. Fast is the text ink so it stays legible on either theme. */
+.viz { --viz-fast: #59605b; --viz-slow: #d3121c; --viz-ref: #1f55b5; position: relative; min-width: 0; }
+:root[data-theme="dark"] .viz { --viz-fast: #eef1ed; --viz-slow: #ff4a40; --viz-ref: #5f95f5; }
+
+.viz-caption { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); min-height: 26px; font-size: var(--t-xs); color: var(--ink-2); }
+.viz-note { color: var(--ink-3); }
+.viz-readout { font-size: var(--t-md); font-weight: 640; font-stretch: 80%; font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; }
+.viz-scrub { cursor: ew-resize; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+
+.viz-grid { stroke: var(--rule); stroke-width: 1; }
+.viz-zero { stroke: var(--rule-strong); stroke-width: 1; }
+.viz-tick { fill: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.viz-label { fill: var(--ink); font-size: 13px; font-weight: 600; paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; }
+.viz-reptag { fill: var(--ink); font-size: 14px; font-weight: 700; font-stretch: 75%; font-variant-numeric: tabular-nums; }
+.viz-repband { fill: var(--band); opacity: 0.45; }
+.viz-gap { fill: var(--caution); }
+.viz-sigma { fill: var(--ink); opacity: 0.13; }
+.viz-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; stroke: var(--viz-fast); }
+.viz-line-quiet { stroke: var(--rule-strong); stroke-width: 1.5; }
+.viz-trace .viz-line:not(.viz-line-quiet) { stroke-width: 2.5; }
+.viz-line-other { stroke: var(--rule-strong); stroke-width: 1; opacity: 0.6; }
+.viz-line-down { stroke: var(--rule-strong); stroke-width: 1.5; }
+.viz-line-strong { stroke-width: 4; }
+.viz-line-ref { stroke: var(--viz-ref); }
+.viz-line-sub { stroke: var(--ink); stroke-width: 2.5; }
+.viz-link { stroke: var(--rule-strong); stroke-width: 1; opacity: 0.5; }
+.viz-plumb { stroke: var(--ink-3); stroke-width: 1; stroke-dasharray: 6 4; }
+.viz-split { stroke: var(--viz-slow); stroke-width: 1.5; }
+.viz-stop-slow { stop-color: var(--viz-slow); }
+.viz-stop-fast { stop-color: var(--viz-fast); }
+.viz-stick { fill: var(--viz-slow); stroke: var(--bg); stroke-width: 1.5; paint-order: stroke; }
+.viz-cursor { stroke: var(--ink); stroke-width: 1.5; pointer-events: none; }
+.viz-dot { fill: var(--ink); stroke: var(--bg); stroke-width: 2; pointer-events: none; }
+
+.viz-light circle { fill: var(--make-fill); stroke: var(--ink); stroke-width: 1.5; }
+.viz-light path { fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; }
+.viz-light-failed circle { fill: #c4161f; stroke: #c4161f; }
+.viz-light-uncertain circle { fill: none; stroke: var(--ink-3); }
+.viz-light-uncertain path { stroke: var(--ink-3); }
+
+.viz-legend { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); font-size: var(--t-xs); color: var(--ink-2); min-height: 26px; }
+.viz-legend > span { display: inline-flex; align-items: center; gap: 7px; }
+.viz-legend b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.viz-swatch { width: 18px; height: 3px; }
+.viz-swatch-ref { background: var(--viz-ref); }
+.viz-swatch-sub { background: var(--ink); }
+.viz-compare svg { touch-action: pan-y; }
+
+.viz-key { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--t-xs); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.viz-key i { width: 88px; height: 4px; background: linear-gradient(90deg in oklab, var(--viz-slow), var(--viz-fast)); }
+
+.recon { position: relative; background: var(--sunken); height: 100%; min-height: 300px; overflow: hidden; }
+.recon canvas { width: 100%; height: 100%; touch-action: pan-y; outline-offset: -3px; }
+.recon-host { position: absolute; inset: 0; }
+.recon-views { position: absolute; left: var(--s2); top: var(--s2); display: flex; }
+.recon-views button { min-width: 44px; min-height: 44px; padding: 0 10px; border: 0; background: transparent; color: var(--ink-2); font-size: var(--t-xs); font-weight: 600; border-bottom: 2px solid transparent; }
+.recon-views button[aria-pressed="true"] { color: var(--ink); border-bottom-color: currentColor; }
+.recon-note { position: absolute; left: var(--s4); right: var(--s4); bottom: var(--s2); font-size: var(--t-xs); color: var(--ink-2); pointer-events: none; }
+.recon-fallback { padding: 56px var(--s4) var(--s6); display: grid; gap: var(--s3); align-content: center; height: 100%; }

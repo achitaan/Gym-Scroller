@@ -1,0 +1,1346 @@
+{
+ "config": {
+  "seeds": [
+   20261225,
+   7001
+  ],
+  "lifters": 160,
+  "histories": 300,
+  "python": "3.13.18",
+  "packages": {
+   "numpy": "2.5.5",
+   "scipy": "1.18.1"
+  }
+ },
+ "main": {
+  "tests": {
+   "steady": {
+    "4 sessions, 0.0%": {
+     "tests": 160,
+     "supported": 0.0625,
+     "not_supported": 0.19375,
+     "inconclusive": 0.74375,
+     "interval_90_covers": 0.9,
+     "bias_pct": 0.24787,
+     "sigma_pct": 2.95294
+    },
+    "4 sessions, 2.5%": {
+     "tests": 160,
+     "supported": 0.2375,
+     "not_supported": 0.03125,
+     "inconclusive": 0.73125,
+     "interval_90_covers": 0.925,
+     "bias_pct": 0.19722,
+     "sigma_pct": 2.93872
+    },
+    "4 sessions, 5.0%": {
+     "tests": 160,
+     "supported": 0.6125,
+     "not_supported": 0.0,
+     "inconclusive": 0.3875,
+     "interval_90_covers": 0.9125,
+     "bias_pct": 0.23286,
+     "sigma_pct": 2.95557
+    },
+    "6 sessions, 0.0%": {
+     "tests": 160,
+     "supported": 0.0375,
+     "not_supported": 0.18125,
+     "inconclusive": 0.78125,
+     "interval_90_covers": 0.91875,
+     "bias_pct": 0.20906,
+     "sigma_pct": 2.81453
+    },
+    "6 sessions, 2.5%": {
+     "tests": 160,
+     "supported": 0.24375,
+     "not_supported": 0.04375,
+     "inconclusive": 0.7125,
+     "interval_90_covers": 0.9125,
+     "bias_pct": 0.18972,
+     "sigma_pct": 2.80984
+    },
+    "6 sessions, 5.0%": {
+     "tests": 160,
+     "supported": 0.625,
+     "not_supported": 0.0,
+     "inconclusive": 0.375,
+     "interval_90_covers": 0.925,
+     "bias_pct": 0.15289,
+     "sigma_pct": 2.83575
+    },
+    "8 sessions, 0.0%": {
+     "tests": 160,
+     "supported": 0.0375,
+     "not_supported": 0.20625,
+     "inconclusive": 0.75625,
+     "interval_90_covers": 0.93125,
+     "bias_pct": 0.14452,
+     "sigma_pct": 2.89848
+    },
+    "8 sessions, 2.5%": {
+     "tests": 160,
+     "supported": 0.25625,
+     "not_supported": 0.04375,
+     "inconclusive": 0.7,
+     "interval_90_covers": 0.9125,
+     "bias_pct": 0.16273,
+     "sigma_pct": 2.82241
+    },
+    "8 sessions, 5.0%": {
+     "tests": 160,
+     "supported": 0.6,
+     "not_supported": 0.0,
+     "inconclusive": 0.4,
+     "interval_90_covers": 0.93125,
+     "bias_pct": 0.11795,
+     "sigma_pct": 2.94376
+    }
+   },
+   "rising 0.5% a week": {
+    "4 sessions, 0.0%": {
+     "tests": 160,
+     "supported": 0.0125,
+     "not_supported": 0.16875,
+     "inconclusive": 0.81875,
+     "interval_90_covers": 0.9375,
+     "bias_pct": -0.03089,
+     "sigma_pct": 3.16796
+    },
+    "4 sessions, 2.5%": {
+     "tests": 160,
+     "supported": 0.20625,
+     "not_supported": 0.04375,
+     "inconclusive": 0.75,
+     "interval_90_covers": 0.9375,
+     "bias_pct": 0.00112,
+     "sigma_pct": 3.15482
+    },
+    "4 sessions, 5.0%": {
+     "tests": 160,
+     "supported": 0.56875,
+     "not_supported": 0.00625,
+     "inconclusive": 0.425,
+     "interval_90_covers": 0.9375,
+     "bias_pct": 0.11032,
+     "sigma_pct": 3.15105
+    },
+    "6 sessions, 0.0%": {
+     "tests": 160,
+     "supported": 0.01875,
+     "not_supported": 0.19375,
+     "inconclusive": 0.7875,
+     "interval_90_covers": 0.95625,
+     "bias_pct": 0.00387,
+     "sigma_pct": 3.07495
+    },
+    "6 sessions, 2.5%": {
+     "tests": 160,
+     "supported": 0.21875,
+     "not_supported": 0.03125,
+     "inconclusive": 0.75,
+     "interval_90_covers": 0.9375,
+     "bias_pct": 0.03328,
+     "sigma_pct": 3.08081
+    },
+    "6 sessions, 5.0%": {
+     "tests": 160,
+     "supported": 0.5875,
+     "not_supported": 0.0,
+     "inconclusive": 0.4125,
+     "interval_90_covers": 0.95625,
+     "bias_pct": 0.07061,
+     "sigma_pct": 3.06775
+    },
+    "8 sessions, 0.0%": {
+     "tests": 160,
+     "supported": 0.03125,
+     "not_supported": 0.175,
+     "inconclusive": 0.79375,
+     "interval_90_covers": 0.94375,
+     "bias_pct": 0.07233,
+     "sigma_pct": 3.08696
+    },
+    "8 sessions, 2.5%": {
+     "tests": 160,
+     "supported": 0.2625,
+     "not_supported": 0.03125,
+     "inconclusive": 0.70625,
+     "interval_90_covers": 0.9375,
+     "bias_pct": 0.1049,
+     "sigma_pct": 3.11059
+    },
+    "8 sessions, 5.0%": {
+     "tests": 160,
+     "supported": 0.6,
+     "not_supported": 0.0,
+     "inconclusive": 0.4,
+     "interval_90_covers": 0.95,
+     "bias_pct": 0.15173,
+     "sigma_pct": 3.12651
+    }
+   },
+   "correlated days (0.6)": {
+    "4 sessions, 0.0%": {
+     "tests": 160,
+     "supported": 0.025,
+     "not_supported": 0.16875,
+     "inconclusive": 0.80625,
+     "interval_90_covers": 0.95,
+     "bias_pct": 0.19974,
+     "sigma_pct": 3.34104
+    },
+    "4 sessions, 2.5%": {
+     "tests": 160,
+     "supported": 0.16875,
+     "not_supported": 0.04375,
+     "inconclusive": 0.7875,
+     "interval_90_covers": 0.925,
+     "bias_pct": 0.22584,
+     "sigma_pct": 3.35136
+    },
+    "4 sessions, 5.0%": {
+     "tests": 160,
+     "supported": 0.46875,
+     "not_supported": 0.0,
+     "inconclusive": 0.53125,
+     "interval_90_covers": 0.925,
+     "bias_pct": 0.08125,
+     "sigma_pct": 3.34145
+    },
+    "6 sessions, 0.0%": {
+     "tests": 160,
+     "supported": 0.025,
+     "not_supported": 0.15,
+     "inconclusive": 0.825,
+     "interval_90_covers": 0.94375,
+     "bias_pct": 0.32955,
+     "sigma_pct": 3.20278
+    },
+    "6 sessions, 2.5%": {
+     "tests": 160,
+     "supported": 0.19375,
+     "not_supported": 0.025,
+     "inconclusive": 0.78125,
+     "interval_90_covers": 0.94375,
+     "bias_pct": 0.32897,
+     "sigma_pct": 3.20376
+    },
+    "6 sessions, 5.0%": {
+     "tests": 160,
+     "supported": 0.51875,
+     "not_supported": 0.0,
+     "inconclusive": 0.48125,
+     "interval_90_covers": 0.94375,
+     "bias_pct": 0.31214,
+     "sigma_pct": 3.21153
+    },
+    "8 sessions, 0.0%": {
+     "tests": 160,
+     "supported": 0.03125,
+     "not_supported": 0.14375,
+     "inconclusive": 0.825,
+     "interval_90_covers": 0.925,
+     "bias_pct": 0.34037,
+     "sigma_pct": 3.2082
+    },
+    "8 sessions, 2.5%": {
+     "tests": 160,
+     "supported": 0.19375,
+     "not_supported": 0.0125,
+     "inconclusive": 0.79375,
+     "interval_90_covers": 0.95,
+     "bias_pct": 0.30323,
+     "sigma_pct": 3.19993
+    },
+    "8 sessions, 5.0%": {
+     "tests": 160,
+     "supported": 0.53125,
+     "not_supported": 0.0,
+     "inconclusive": 0.46875,
+     "interval_90_covers": 0.94375,
+     "bias_pct": 0.29624,
+     "sigma_pct": 3.20999
+    }
+   },
+   "rising, large correlated swings": {
+    "6 sessions, 0.0%": {
+     "tests": 160,
+     "supported": 0.0375,
+     "not_supported": 0.1625,
+     "inconclusive": 0.8,
+     "interval_90_covers": 0.90625,
+     "bias_pct": 0.46289,
+     "sigma_pct": 4.76126
+    },
+    "6 sessions, 2.5%": {
+     "tests": 160,
+     "supported": 0.10625,
+     "not_supported": 0.05,
+     "inconclusive": 0.84375,
+     "interval_90_covers": 0.91875,
+     "bias_pct": 0.15828,
+     "sigma_pct": 4.81055
+    },
+    "6 sessions, 5.0%": {
+     "tests": 160,
+     "supported": 0.3375,
+     "not_supported": 0.025,
+     "inconclusive": 0.6375,
+     "interval_90_covers": 0.9125,
+     "bias_pct": 0.28766,
+     "sigma_pct": 4.78382
+    }
+   },
+   "gains slow down before the test": {
+    "6 sessions, 0.0%": {
+     "tests": 160,
+     "supported": 0.0125,
+     "not_supported": 0.275,
+     "inconclusive": 0.7125,
+     "interval_90_covers": 0.95625,
+     "bias_pct": -0.66263,
+     "sigma_pct": 3.12058
+    },
+    "6 sessions, 2.5%": {
+     "tests": 160,
+     "supported": 0.15,
+     "not_supported": 0.025,
+     "inconclusive": 0.825,
+     "interval_90_covers": 0.95625,
+     "bias_pct": -0.71285,
+     "sigma_pct": 3.15652
+    },
+    "6 sessions, 5.0%": {
+     "tests": 160,
+     "supported": 0.5125,
+     "not_supported": 0.00625,
+     "inconclusive": 0.48125,
+     "interval_90_covers": 0.9625,
+     "bias_pct": -0.65175,
+     "sigma_pct": 3.13065
+    }
+   },
+   "test started because the log looked flat": {
+    "6 sessions, 0.0%": {
+     "tests": 160,
+     "supported": 0.0375,
+     "not_supported": 0.1125,
+     "inconclusive": 0.85,
+     "interval_90_covers": 0.9375,
+     "bias_pct": 0.50492,
+     "sigma_pct": 3.25431
+    },
+    "6 sessions, 2.5%": {
+     "tests": 160,
+     "supported": 0.20625,
+     "not_supported": 0.01875,
+     "inconclusive": 0.775,
+     "interval_90_covers": 0.975,
+     "bias_pct": 0.39461,
+     "sigma_pct": 3.31234
+    },
+    "6 sessions, 5.0%": {
+     "tests": 160,
+     "supported": 0.5875,
+     "not_supported": 0.0,
+     "inconclusive": 0.4125,
+     "interval_90_covers": 0.95,
+     "bias_pct": 0.39181,
+     "sigma_pct": 3.30825
+    }
+   },
+   "three weeks off during the test": {
+    "6 sessions, 0.0%": {
+     "tests": 160,
+     "supported": 0.0,
+     "not_supported": 0.0,
+     "inconclusive": 1.0,
+     "interval_90_covers": null,
+     "bias_pct": null,
+     "sigma_pct": null
+    },
+    "6 sessions, 2.5%": {
+     "tests": 160,
+     "supported": 0.0,
+     "not_supported": 0.0,
+     "inconclusive": 1.0,
+     "interval_90_covers": null,
+     "bias_pct": null,
+     "sigma_pct": null
+    },
+    "6 sessions, 5.0%": {
+     "tests": 160,
+     "supported": 0.0,
+     "not_supported": 0.0,
+     "inconclusive": 1.0,
+     "interval_90_covers": null,
+     "bias_pct": null,
+     "sigma_pct": null
+    }
+   }
+  },
+  "trends": {
+   "flat": {
+    "lifters": 160,
+    "improving": 0.0125,
+    "flat": 0.9625,
+    "declining": 0.025,
+    "not_enough_data": 0.0,
+    "current_max_bias_pct": -0.34772,
+    "current_max_mae_pct": 2.25939,
+    "current_max_90_covers": 0.88125,
+    "slope_90_covers": 0.89375
+   },
+   "flat, once a week": {
+    "lifters": 160,
+    "improving": 0.0375,
+    "flat": 0.875,
+    "declining": 0.025,
+    "not_enough_data": 0.0625,
+    "current_max_bias_pct": -0.4858,
+    "current_max_mae_pct": 2.65884,
+    "current_max_90_covers": 0.875,
+    "slope_90_covers": 0.875
+   },
+   "flat, correlated days (0.6)": {
+    "lifters": 160,
+    "improving": 0.05,
+    "flat": 0.9125,
+    "declining": 0.0375,
+    "not_enough_data": 0.0,
+    "current_max_bias_pct": -0.37428,
+    "current_max_mae_pct": 2.30771,
+    "current_max_90_covers": 0.85625,
+    "slope_90_covers": 0.86875
+   },
+   "flat, never logs RPE": {
+    "lifters": 160,
+    "improving": 0.04375,
+    "flat": 0.925,
+    "declining": 0.03125,
+    "not_enough_data": 0.0,
+    "current_max_bias_pct": -3.23917,
+    "current_max_mae_pct": 3.64808,
+    "current_max_90_covers": 0.9875,
+    "slope_90_covers": 0.85
+   },
+   "flat, two weeks off in the middle": {
+    "lifters": 160,
+    "improving": 0.04375,
+    "flat": 0.93125,
+    "declining": 0.025,
+    "not_enough_data": 0.0,
+    "current_max_bias_pct": -0.50199,
+    "current_max_mae_pct": 2.3868,
+    "current_max_90_covers": 0.85,
+    "slope_90_covers": 0.86875
+   },
+   "rising 0.25% a week": {
+    "lifters": 160,
+    "improving": 0.31875,
+    "flat": 0.675,
+    "declining": 0.0,
+    "not_enough_data": 0.00625,
+    "current_max_bias_pct": -0.00515,
+    "current_max_mae_pct": 2.13784,
+    "current_max_90_covers": 0.9,
+    "slope_90_covers": 0.89375
+   },
+   "rising 0.5% a week": {
+    "lifters": 160,
+    "improving": 0.675,
+    "flat": 0.325,
+    "declining": 0.0,
+    "not_enough_data": 0.0,
+    "current_max_bias_pct": -0.24678,
+    "current_max_mae_pct": 2.47118,
+    "current_max_90_covers": 0.84375,
+    "slope_90_covers": 0.88125
+   },
+   "rising 0.5%, once a week": {
+    "lifters": 160,
+    "improving": 0.475,
+    "flat": 0.475,
+    "declining": 0.00625,
+    "not_enough_data": 0.04375,
+    "current_max_bias_pct": -0.53786,
+    "current_max_mae_pct": 2.54253,
+    "current_max_90_covers": 0.85625,
+    "slope_90_covers": 0.86875
+   },
+   "rising 1% a week": {
+    "lifters": 160,
+    "improving": 0.975,
+    "flat": 0.01875,
+    "declining": 0.00625,
+    "not_enough_data": 0.0,
+    "current_max_bias_pct": -0.36464,
+    "current_max_mae_pct": 2.44073,
+    "current_max_90_covers": 0.85625,
+    "slope_90_covers": 0.8875
+   },
+   "falling 0.5% a week": {
+    "lifters": 160,
+    "improving": 0.0,
+    "flat": 0.16875,
+    "declining": 0.83125,
+    "not_enough_data": 0.0,
+    "current_max_bias_pct": -0.11127,
+    "current_max_mae_pct": 2.06684,
+    "current_max_90_covers": 0.90625,
+    "slope_90_covers": 0.86875
+   },
+   "falling 1% a week": {
+    "lifters": 160,
+    "improving": 0.0,
+    "flat": 0.0,
+    "declining": 1.0,
+    "not_enough_data": 0.0,
+    "current_max_bias_pct": -0.08,
+    "current_max_mae_pct": 2.36736,
+    "current_max_90_covers": 0.875,
+    "slope_90_covers": 0.8625
+   }
+  },
+  "single_sets": {
+   "1 rep, RPE logged": {
+    "sets": 480,
+    "no_estimate": 0.00625,
+    "bias_pct": 0.72454,
+    "rmse_pct": 2.37332,
+    "interval_90_covers": 0.97694
+   },
+   "2 reps, RPE logged": {
+    "sets": 480,
+    "no_estimate": 0.00208,
+    "bias_pct": 0.25567,
+    "rmse_pct": 2.56922,
+    "interval_90_covers": 0.98121
+   },
+   "3 reps, RPE logged": {
+    "sets": 480,
+    "no_estimate": 0.00625,
+    "bias_pct": -0.10658,
+    "rmse_pct": 3.02307,
+    "interval_90_covers": 0.96855
+   },
+   "4 reps, RPE logged": {
+    "sets": 480,
+    "no_estimate": 0.00208,
+    "bias_pct": -0.38636,
+    "rmse_pct": 3.52174,
+    "interval_90_covers": 0.96242
+   },
+   "5 reps, RPE logged": {
+    "sets": 480,
+    "no_estimate": 0.00417,
+    "bias_pct": -0.65904,
+    "rmse_pct": 3.89586,
+    "interval_90_covers": 0.9728
+   },
+   "6 reps, RPE logged": {
+    "sets": 480,
+    "no_estimate": 0.00625,
+    "bias_pct": -1.27228,
+    "rmse_pct": 4.62922,
+    "interval_90_covers": 0.93291
+   },
+   "7 reps, RPE logged": {
+    "sets": 480,
+    "no_estimate": 0.00417,
+    "bias_pct": -1.52865,
+    "rmse_pct": 5.23231,
+    "interval_90_covers": 0.93724
+   },
+   "8 reps, RPE logged": {
+    "sets": 480,
+    "no_estimate": 0.00417,
+    "bias_pct": -1.66557,
+    "rmse_pct": 5.77721,
+    "interval_90_covers": 0.93305
+   },
+   "9 reps, RPE logged": {
+    "sets": 480,
+    "no_estimate": 0.12292,
+    "bias_pct": -2.66561,
+    "rmse_pct": 6.52689,
+    "interval_90_covers": 0.89074
+   },
+   "10 reps, RPE logged": {
+    "sets": 480,
+    "no_estimate": 0.41458,
+    "bias_pct": -2.91392,
+    "rmse_pct": 6.85657,
+    "interval_90_covers": 0.91815
+   },
+   "1 rep, no RPE": {
+    "sets": 480,
+    "no_estimate": 0.0,
+    "bias_pct": -6.57227,
+    "rmse_pct": 7.04318,
+    "interval_90_covers": 0.61458
+   },
+   "2 reps, no RPE": {
+    "sets": 480,
+    "no_estimate": 0.0,
+    "bias_pct": -5.32893,
+    "rmse_pct": 6.08044,
+    "interval_90_covers": 0.78333
+   },
+   "3 reps, no RPE": {
+    "sets": 480,
+    "no_estimate": 0.0,
+    "bias_pct": -5.79392,
+    "rmse_pct": 6.60235,
+    "interval_90_covers": 0.7875
+   },
+   "4 reps, no RPE": {
+    "sets": 480,
+    "no_estimate": 0.0,
+    "bias_pct": -6.07427,
+    "rmse_pct": 7.08474,
+    "interval_90_covers": 0.77708
+   },
+   "5 reps, no RPE": {
+    "sets": 480,
+    "no_estimate": 0.0,
+    "bias_pct": -6.60265,
+    "rmse_pct": 7.66801,
+    "interval_90_covers": 0.77917
+   },
+   "6 reps, no RPE": {
+    "sets": 480,
+    "no_estimate": 0.0,
+    "bias_pct": -6.9089,
+    "rmse_pct": 8.18785,
+    "interval_90_covers": 0.675
+   },
+   "7 reps, no RPE": {
+    "sets": 480,
+    "no_estimate": 0.0,
+    "bias_pct": -7.00738,
+    "rmse_pct": 8.63724,
+    "interval_90_covers": 0.7125
+   },
+   "8 reps, no RPE": {
+    "sets": 480,
+    "no_estimate": 0.0,
+    "bias_pct": -7.70766,
+    "rmse_pct": 9.29748,
+    "interval_90_covers": 0.71458
+   },
+   "9 reps, no RPE": {
+    "sets": 480,
+    "no_estimate": 0.0,
+    "bias_pct": -7.85026,
+    "rmse_pct": 9.68024,
+    "interval_90_covers": 0.77083
+   },
+   "10 reps, no RPE": {
+    "sets": 480,
+    "no_estimate": 0.0,
+    "bias_pct": -8.56771,
+    "rmse_pct": 10.51086,
+    "interval_90_covers": 0.69583
+   }
+  },
+  "meet": {
+   "from_estimate": {
+    "0% to 35%": {
+     "attempts": 40,
+     "predicted": 0.33784,
+     "made": 0.375
+    },
+    "35% to 55%": {
+     "attempts": 1780,
+     "predicted": 0.45744,
+     "made": 0.45449
+    },
+    "55% to 75%": {
+     "attempts": 1280,
+     "predicted": 0.66015,
+     "made": 0.65156
+    },
+    "75% to 90%": {
+     "attempts": 2380,
+     "predicted": 0.83403,
+     "made": 0.83235
+    },
+    "90% to 100%": {
+     "attempts": 4120,
+     "predicted": 0.9807,
+     "made": 0.9818
+    }
+   },
+   "from_log": {
+    "0% to 35%": {
+     "attempts": 40,
+     "predicted": 0.33614,
+     "made": 0.075
+    },
+    "35% to 55%": {
+     "attempts": 840,
+     "predicted": 0.46187,
+     "made": 0.51667
+    },
+    "55% to 75%": {
+     "attempts": 700,
+     "predicted": 0.64883,
+     "made": 0.68857
+    },
+    "75% to 90%": {
+     "attempts": 1240,
+     "predicted": 0.84197,
+     "made": 0.87419
+    },
+    "90% to 100%": {
+     "attempts": 1980,
+     "predicted": 0.98335,
+     "made": 0.99394
+    }
+   },
+   "from_log_without_rpe": {
+    "0% to 35%": {
+     "attempts": 10,
+     "predicted": 0.3214,
+     "made": 0.1
+    },
+    "35% to 55%": {
+     "attempts": 1020,
+     "predicted": 0.45306,
+     "made": 0.70784
+    },
+    "55% to 75%": {
+     "attempts": 600,
+     "predicted": 0.6468,
+     "made": 0.94
+    },
+    "75% to 90%": {
+     "attempts": 1250,
+     "predicted": 0.83384,
+     "made": 0.9944
+    },
+    "90% to 100%": {
+     "attempts": 1920,
+     "predicted": 0.98125,
+     "made": 1.0
+    }
+   },
+   "rules": {
+    "plans": 160,
+    "attempts": 649,
+    "later attempt lighter": 0,
+    "increment not loadable": 0,
+    "more than three attempts": 0,
+    "missed opener lowered": 0
+   }
+  },
+  "coach": {
+   "histories": 300,
+   "kinds": 20,
+   "with_a_broken_rule": 0,
+   "broken": {},
+   "first_advice": {
+    "layoff": 46,
+    "running": 38,
+    "first_step": 27,
+    "film": 24,
+    "stall": 24,
+    "hypothesis": 22,
+    "declining": 20,
+    "missed": 15,
+    "read_result": 15,
+    "spike": 15,
+    "proposed": 14,
+    "refilm": 13,
+    "concluded": 9,
+    "accessory": 8,
+    "unclear": 6,
+    "accessory_stall": 4
+   }
+  }
+ },
+ "confirm": {
+  "tests": {
+   "steady": {
+    "6 sessions, 0.0%": {
+     "tests": 80,
+     "supported": 0.0,
+     "not_supported": 0.225,
+     "inconclusive": 0.775,
+     "interval_90_covers": 0.975,
+     "bias_pct": 0.1316,
+     "sigma_pct": 3.22379
+    },
+    "6 sessions, 2.5%": {
+     "tests": 80,
+     "supported": 0.2,
+     "not_supported": 0.0375,
+     "inconclusive": 0.7625,
+     "interval_90_covers": 0.9625,
+     "bias_pct": 0.1272,
+     "sigma_pct": 3.22139
+    },
+    "6 sessions, 5.0%": {
+     "tests": 80,
+     "supported": 0.55,
+     "not_supported": 0.0,
+     "inconclusive": 0.45,
+     "interval_90_covers": 0.9625,
+     "bias_pct": 0.01797,
+     "sigma_pct": 3.27949
+    }
+   },
+   "rising 0.5% a week": {
+    "6 sessions, 0.0%": {
+     "tests": 80,
+     "supported": 0.0125,
+     "not_supported": 0.2375,
+     "inconclusive": 0.75,
+     "interval_90_covers": 0.9375,
+     "bias_pct": -0.21077,
+     "sigma_pct": 3.1811
+    },
+    "6 sessions, 2.5%": {
+     "tests": 80,
+     "supported": 0.2,
+     "not_supported": 0.0375,
+     "inconclusive": 0.7625,
+     "interval_90_covers": 0.925,
+     "bias_pct": -0.1981,
+     "sigma_pct": 3.19901
+    },
+    "6 sessions, 5.0%": {
+     "tests": 80,
+     "supported": 0.4875,
+     "not_supported": 0.0,
+     "inconclusive": 0.5125,
+     "interval_90_covers": 0.9375,
+     "bias_pct": -0.22212,
+     "sigma_pct": 3.21855
+    }
+   },
+   "correlated days (0.6)": {
+    "6 sessions, 0.0%": {
+     "tests": 80,
+     "supported": 0.025,
+     "not_supported": 0.1375,
+     "inconclusive": 0.8375,
+     "interval_90_covers": 0.9625,
+     "bias_pct": 0.11178,
+     "sigma_pct": 3.15156
+    },
+    "6 sessions, 2.5%": {
+     "tests": 80,
+     "supported": 0.15,
+     "not_supported": 0.0125,
+     "inconclusive": 0.8375,
+     "interval_90_covers": 0.9625,
+     "bias_pct": 0.12516,
+     "sigma_pct": 3.16916
+    },
+    "6 sessions, 5.0%": {
+     "tests": 80,
+     "supported": 0.5375,
+     "not_supported": 0.0,
+     "inconclusive": 0.4625,
+     "interval_90_covers": 0.95,
+     "bias_pct": 0.26813,
+     "sigma_pct": 3.10628
+    }
+   },
+   "rising, large correlated swings": {
+    "6 sessions, 0.0%": {
+     "tests": 80,
+     "supported": 0.0375,
+     "not_supported": 0.225,
+     "inconclusive": 0.7375,
+     "interval_90_covers": 0.925,
+     "bias_pct": 0.23654,
+     "sigma_pct": 5.37779
+    },
+    "6 sessions, 2.5%": {
+     "tests": 80,
+     "supported": 0.1,
+     "not_supported": 0.05,
+     "inconclusive": 0.85,
+     "interval_90_covers": 0.925,
+     "bias_pct": -0.04091,
+     "sigma_pct": 5.46524
+    },
+    "6 sessions, 5.0%": {
+     "tests": 80,
+     "supported": 0.2625,
+     "not_supported": 0.025,
+     "inconclusive": 0.7125,
+     "interval_90_covers": 0.9125,
+     "bias_pct": -0.10598,
+     "sigma_pct": 5.4577
+    }
+   },
+   "gains slow down before the test": {
+    "6 sessions, 0.0%": {
+     "tests": 80,
+     "supported": 0.025,
+     "not_supported": 0.1875,
+     "inconclusive": 0.7875,
+     "interval_90_covers": 0.925,
+     "bias_pct": -0.43501,
+     "sigma_pct": 3.16683
+    },
+    "6 sessions, 2.5%": {
+     "tests": 80,
+     "supported": 0.1625,
+     "not_supported": 0.0625,
+     "inconclusive": 0.775,
+     "interval_90_covers": 0.9,
+     "bias_pct": -0.72768,
+     "sigma_pct": 3.24114
+    },
+    "6 sessions, 5.0%": {
+     "tests": 80,
+     "supported": 0.475,
+     "not_supported": 0.0,
+     "inconclusive": 0.525,
+     "interval_90_covers": 0.925,
+     "bias_pct": -0.46395,
+     "sigma_pct": 3.19002
+    }
+   },
+   "test started because the log looked flat": {
+    "6 sessions, 0.0%": {
+     "tests": 80,
+     "supported": 0.0375,
+     "not_supported": 0.15,
+     "inconclusive": 0.8125,
+     "interval_90_covers": 0.9375,
+     "bias_pct": 0.36196,
+     "sigma_pct": 3.08053
+    },
+    "6 sessions, 2.5%": {
+     "tests": 80,
+     "supported": 0.2375,
+     "not_supported": 0.0125,
+     "inconclusive": 0.75,
+     "interval_90_covers": 0.9375,
+     "bias_pct": 0.3882,
+     "sigma_pct": 3.0732
+    },
+    "6 sessions, 5.0%": {
+     "tests": 80,
+     "supported": 0.5875,
+     "not_supported": 0.0,
+     "inconclusive": 0.4125,
+     "interval_90_covers": 0.95,
+     "bias_pct": 0.3447,
+     "sigma_pct": 3.15384
+    }
+   },
+   "three weeks off during the test": {
+    "6 sessions, 0.0%": {
+     "tests": 80,
+     "supported": 0.0,
+     "not_supported": 0.0,
+     "inconclusive": 1.0,
+     "interval_90_covers": null,
+     "bias_pct": null,
+     "sigma_pct": null
+    },
+    "6 sessions, 2.5%": {
+     "tests": 80,
+     "supported": 0.0,
+     "not_supported": 0.0,
+     "inconclusive": 1.0,
+     "interval_90_covers": null,
+     "bias_pct": null,
+     "sigma_pct": null
+    },
+    "6 sessions, 5.0%": {
+     "tests": 80,
+     "supported": 0.0,
+     "not_supported": 0.0,
+     "inconclusive": 1.0,
+     "interval_90_covers": null,
+     "bias_pct": null,
+     "sigma_pct": null
+    }
+   }
+  },
+  "trends": {
+   "flat": {
+    "lifters": 80,
+    "improving": 0.0375,
+    "flat": 0.925,
+    "declining": 0.0375,
+    "not_enough_data": 0.0,
+    "current_max_bias_pct": 0.01109,
+    "current_max_mae_pct": 2.36142,
+    "current_max_90_covers": 0.9,
+    "slope_90_covers": 0.85
+   },
+   "flat, once a week": {
+    "lifters": 80,
+    "improving": 0.05,
+    "flat": 0.9,
+    "declining": 0.0125,
+    "not_enough_data": 0.0375,
+    "current_max_bias_pct": -0.69898,
+    "current_max_mae_pct": 2.29501,
+    "current_max_90_covers": 0.9,
+    "slope_90_covers": 0.9
+   },
+   "flat, correlated days (0.6)": {
+    "lifters": 80,
+    "improving": 0.0375,
+    "flat": 0.925,
+    "declining": 0.0375,
+    "not_enough_data": 0.0,
+    "current_max_bias_pct": -0.48689,
+    "current_max_mae_pct": 2.21315,
+    "current_max_90_covers": 0.8625,
+    "slope_90_covers": 0.8875
+   },
+   "flat, never logs RPE": {
+    "lifters": 80,
+    "improving": 0.0625,
+    "flat": 0.9,
+    "declining": 0.0375,
+    "not_enough_data": 0.0,
+    "current_max_bias_pct": -3.05653,
+    "current_max_mae_pct": 3.40882,
+    "current_max_90_covers": 1.0,
+    "slope_90_covers": 0.8375
+   },
+   "flat, two weeks off in the middle": {
+    "lifters": 80,
+    "improving": 0.0375,
+    "flat": 0.95,
+    "declining": 0.0125,
+    "not_enough_data": 0.0,
+    "current_max_bias_pct": 0.14947,
+    "current_max_mae_pct": 2.50316,
+    "current_max_90_covers": 0.8375,
+    "slope_90_covers": 0.85
+   },
+   "rising 0.25% a week": {
+    "lifters": 80,
+    "improving": 0.3375,
+    "flat": 0.6625,
+    "declining": 0.0,
+    "not_enough_data": 0.0,
+    "current_max_bias_pct": -0.52615,
+    "current_max_mae_pct": 2.26963,
+    "current_max_90_covers": 0.8625,
+    "slope_90_covers": 0.8875
+   },
+   "rising 0.5% a week": {
+    "lifters": 80,
+    "improving": 0.6625,
+    "flat": 0.3375,
+    "declining": 0.0,
+    "not_enough_data": 0.0,
+    "current_max_bias_pct": -0.52332,
+    "current_max_mae_pct": 2.02181,
+    "current_max_90_covers": 0.9125,
+    "slope_90_covers": 0.8
+   },
+   "rising 0.5%, once a week": {
+    "lifters": 80,
+    "improving": 0.3625,
+    "flat": 0.5875,
+    "declining": 0.0,
+    "not_enough_data": 0.05,
+    "current_max_bias_pct": -0.61462,
+    "current_max_mae_pct": 2.45511,
+    "current_max_90_covers": 0.8625,
+    "slope_90_covers": 0.85
+   },
+   "rising 1% a week": {
+    "lifters": 80,
+    "improving": 1.0,
+    "flat": 0.0,
+    "declining": 0.0,
+    "not_enough_data": 0.0,
+    "current_max_bias_pct": -0.32329,
+    "current_max_mae_pct": 2.07636,
+    "current_max_90_covers": 0.925,
+    "slope_90_covers": 0.875
+   },
+   "falling 0.5% a week": {
+    "lifters": 80,
+    "improving": 0.0,
+    "flat": 0.175,
+    "declining": 0.825,
+    "not_enough_data": 0.0,
+    "current_max_bias_pct": -0.22789,
+    "current_max_mae_pct": 2.28148,
+    "current_max_90_covers": 0.875,
+    "slope_90_covers": 0.825
+   },
+   "falling 1% a week": {
+    "lifters": 80,
+    "improving": 0.0,
+    "flat": 0.0,
+    "declining": 1.0,
+    "not_enough_data": 0.0,
+    "current_max_bias_pct": -0.45384,
+    "current_max_mae_pct": 1.96996,
+    "current_max_90_covers": 0.925,
+    "slope_90_covers": 0.875
+   }
+  },
+  "single_sets": {
+   "1 rep, RPE logged": {
+    "sets": 240,
+    "no_estimate": 0.00833,
+    "bias_pct": 0.72507,
+    "rmse_pct": 2.68982,
+    "interval_90_covers": 0.97479
+   },
+   "2 reps, RPE logged": {
+    "sets": 240,
+    "no_estimate": 0.00417,
+    "bias_pct": 0.17796,
+    "rmse_pct": 2.48132,
+    "interval_90_covers": 0.97908
+   },
+   "3 reps, RPE logged": {
+    "sets": 240,
+    "no_estimate": 0.0,
+    "bias_pct": 0.10091,
+    "rmse_pct": 3.17599,
+    "interval_90_covers": 0.94167
+   },
+   "4 reps, RPE logged": {
+    "sets": 240,
+    "no_estimate": 0.00417,
+    "bias_pct": -0.45509,
+    "rmse_pct": 3.56814,
+    "interval_90_covers": 0.97908
+   },
+   "5 reps, RPE logged": {
+    "sets": 240,
+    "no_estimate": 0.00833,
+    "bias_pct": -0.93463,
+    "rmse_pct": 3.96897,
+    "interval_90_covers": 0.96218
+   },
+   "6 reps, RPE logged": {
+    "sets": 240,
+    "no_estimate": 0.0,
+    "bias_pct": -0.92684,
+    "rmse_pct": 4.51921,
+    "interval_90_covers": 0.96667
+   },
+   "7 reps, RPE logged": {
+    "sets": 240,
+    "no_estimate": 0.01667,
+    "bias_pct": -1.15551,
+    "rmse_pct": 5.08802,
+    "interval_90_covers": 0.95339
+   },
+   "8 reps, RPE logged": {
+    "sets": 240,
+    "no_estimate": 0.00417,
+    "bias_pct": -1.08216,
+    "rmse_pct": 5.71438,
+    "interval_90_covers": 0.94142
+   },
+   "9 reps, RPE logged": {
+    "sets": 240,
+    "no_estimate": 0.12917,
+    "bias_pct": -1.8189,
+    "rmse_pct": 6.27779,
+    "interval_90_covers": 0.92344
+   },
+   "10 reps, RPE logged": {
+    "sets": 240,
+    "no_estimate": 0.375,
+    "bias_pct": -3.03953,
+    "rmse_pct": 6.92595,
+    "interval_90_covers": 0.92
+   },
+   "1 rep, no RPE": {
+    "sets": 240,
+    "no_estimate": 0.0,
+    "bias_pct": -6.92057,
+    "rmse_pct": 7.41227,
+    "interval_90_covers": 0.54583
+   },
+   "2 reps, no RPE": {
+    "sets": 240,
+    "no_estimate": 0.0,
+    "bias_pct": -5.10727,
+    "rmse_pct": 5.82882,
+    "interval_90_covers": 0.8
+   },
+   "3 reps, no RPE": {
+    "sets": 240,
+    "no_estimate": 0.0,
+    "bias_pct": -5.81851,
+    "rmse_pct": 6.56684,
+    "interval_90_covers": 0.78333
+   },
+   "4 reps, no RPE": {
+    "sets": 240,
+    "no_estimate": 0.0,
+    "bias_pct": -6.09237,
+    "rmse_pct": 7.21865,
+    "interval_90_covers": 0.7375
+   },
+   "5 reps, no RPE": {
+    "sets": 240,
+    "no_estimate": 0.0,
+    "bias_pct": -6.27441,
+    "rmse_pct": 7.42897,
+    "interval_90_covers": 0.7875
+   },
+   "6 reps, no RPE": {
+    "sets": 240,
+    "no_estimate": 0.0,
+    "bias_pct": -6.30935,
+    "rmse_pct": 7.91989,
+    "interval_90_covers": 0.6625
+   },
+   "7 reps, no RPE": {
+    "sets": 240,
+    "no_estimate": 0.0,
+    "bias_pct": -6.89648,
+    "rmse_pct": 8.47366,
+    "interval_90_covers": 0.69583
+   },
+   "8 reps, no RPE": {
+    "sets": 240,
+    "no_estimate": 0.0,
+    "bias_pct": -7.66276,
+    "rmse_pct": 9.30703,
+    "interval_90_covers": 0.74583
+   },
+   "9 reps, no RPE": {
+    "sets": 240,
+    "no_estimate": 0.0,
+    "bias_pct": -7.79134,
+    "rmse_pct": 9.73101,
+    "interval_90_covers": 0.8
+   },
+   "10 reps, no RPE": {
+    "sets": 240,
+    "no_estimate": 0.0,
+    "bias_pct": -8.74132,
+    "rmse_pct": 10.77257,
+    "interval_90_covers": 0.62917
+   }
+  },
+  "meet": {
+   "from_estimate": {
+    "0% to 35%": {
+     "attempts": 20,
+     "predicted": 0.3413,
+     "made": 0.5
+    },
+    "35% to 55%": {
+     "attempts": 820,
+     "predicted": 0.45874,
+     "made": 0.4561
+    },
+    "55% to 75%": {
+     "attempts": 740,
+     "predicted": 0.64268,
+     "made": 0.64459
+    },
+    "75% to 90%": {
+     "attempts": 1180,
+     "predicted": 0.82985,
+     "made": 0.82119
+    },
+    "90% to 100%": {
+     "attempts": 2040,
+     "predicted": 0.98122,
+     "made": 0.98627
+    }
+   },
+   "from_log": {
+    "0% to 35%": {
+     "attempts": 10,
+     "predicted": 0.34666,
+     "made": 0.3
+    },
+    "35% to 55%": {
+     "attempts": 440,
+     "predicted": 0.46117,
+     "made": 0.46818
+    },
+    "55% to 75%": {
+     "attempts": 310,
+     "predicted": 0.65662,
+     "made": 0.63226
+    },
+    "75% to 90%": {
+     "attempts": 630,
+     "predicted": 0.82876,
+     "made": 0.8619
+    },
+    "90% to 100%": {
+     "attempts": 1010,
+     "predicted": 0.98114,
+     "made": 0.98218
+    }
+   },
+   "from_log_without_rpe": {
+    "35% to 55%": {
+     "attempts": 520,
+     "predicted": 0.45594,
+     "made": 0.68269
+    },
+    "55% to 75%": {
+     "attempts": 280,
+     "predicted": 0.63537,
+     "made": 0.92143
+    },
+    "75% to 90%": {
+     "attempts": 670,
+     "predicted": 0.83236,
+     "made": 0.99254
+    },
+    "90% to 100%": {
+     "attempts": 930,
+     "predicted": 0.98309,
+     "made": 1.0
+    }
+   },
+   "rules": {
+    "plans": 80,
+    "attempts": 325,
+    "later attempt lighter": 0,
+    "increment not loadable": 0,
+    "more than three attempts": 0,
+    "missed opener lowered": 0
+   }
+  },
+  "coach": {
+   "histories": 100,
+   "kinds": 20,
+   "with_a_broken_rule": 0,
+   "broken": {},
+   "first_advice": {
+    "layoff": 16,
+    "running": 14,
+    "first_step": 9,
+    "declining": 9,
+    "film": 7,
+    "hypothesis": 7,
+    "stall": 7,
+    "proposed": 5,
+    "read_result": 5,
+    "missed": 5,
+    "unclear": 4,
+    "accessory": 3,
+    "refilm": 3,
+    "spike": 3,
+    "accessory_stall": 2,
+    "concluded": 1
+   }
+  }
+ }
+}

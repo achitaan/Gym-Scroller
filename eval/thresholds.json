@@ -1,0 +1,23 @@
+{
+ "numeric/baseline/rep_count_exact": {"min": 0.98},
+ "numeric/baseline/misses_called_failed": {"min": 0.85},
+ "numeric/baseline/makes_called_failed": {"max": 0.01},
+ "numeric/baseline/mean_velocity/mae": {"max": 0.018},
+ "numeric/baseline/mean_velocity/bias": {"max": 0.012},
+ "numeric/baseline/mean_velocity/within_2_sigma": {"min": 0.9},
+ "numeric/baseline/sticking_height/mae": {"max": 4.0},
+ "numeric/noise 4 px/rep_count_exact": {"min": 0.95},
+ "numeric/noise 4 px/mean_velocity/mae": {"max": 0.04},
+ "numeric/walkout and rerack/rep_count_exact": {"min": 0.95},
+ "numeric/one 0.2 s gap/rep_count_exact": {"min": 0.95},
+ "pixels/clean/clips/coverage_when_visible": {"min": 0.97},
+ "pixels/clean/clips/centre_jitter_px": {"max": 0.6},
+ "pixels/clean/clips/scale_error_pct": {"max": 2.5},
+ "pixels/clean/end_to_end/rep_count_exact": {"min": 1.0},
+ "pixels/clean/end_to_end/mean_velocity/mae": {"max": 0.015},
+ "pixels/dim and noisy/clips/coverage_when_visible": {"min": 0.95},
+ "pixels/person walks past/clips/reported_while_hidden": {"max": 2},
+ "pixels/person walks past/clips/wrong_object_frames": {"max": 0},
+ "pixels/plates stored behind/clips/wrong_object_frames": {"max": 0},
+ "pixels/rack upright in front/clips/wrong_object_frames": {"max": 0}
+}

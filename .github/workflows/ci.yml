@@ -1,0 +1,56 @@
+name: Second Attempt
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: ci, POSTGRES_DB: sa }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 3s --health-retries 20
+    defaults: { run: { working-directory: api } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: pip install -e ".[vision,dev]"
+      - run: ruff check second_attempt tests
+      - run: pytest -q
+      - run: alembic upgrade head
+        env: { SA_DATABASE_URL: "postgresql+asyncpg://postgres:ci@localhost:5432/sa" }
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: pip install pydantic
+      - run: npm ci
+        working-directory: web
+      - name: Contracts are in sync
+        working-directory: web
+        run: npm run contracts && git diff --exit-code src/contracts.gen.ts
+      - run: npm test && npm run build
+        working-directory: web
+  loop:
+    runs-on: ubuntu-latest
+    needs: [api, web]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: pip install -e api
+      - run: cd web && npm ci && node ../scripts/fetch_web_models.mjs && npm run build
+      - run: cd web && npm install --no-save playwright && npx playwright install --with-deps chromium
+      - name: Walk the whole loop in a browser
+        run: |
+          (cd api && uvicorn second_attempt.main:app --port 8000 &)
+          curl --retry 20 --retry-connrefused --retry-delay 1 -fsS localhost:8000/api/healthz
+          node web/e2e/smoke.cjs http://localhost:8000

@@ -1,0 +1,89 @@
+"""Fills a demo account. The data is synthetic; everything derived from it runs through the real modules."""
+from __future__ import annotations
+
+import asyncio
+import threading
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from functools import lru_cache
+from pathlib import Path
+
+from .. import analysis
+from ..contracts import AnalyseRequest, Experiment, ExperimentStatus, Lift, SetAnalysis, SetType, TrackedSet, Workout
+from ..intelligence import experiments
+from ..intelligence.history import similar_sets
+from ..intelligence.progress import lift_progress
+from ..storage import Repo
+from .catalogue import TEMPLATES
+from .lifter import BENCH_CHANGE_WEEK, WEEKS, body_weights, routines, workouts
+
+CLIP = Path(__file__).with_name("tracked_demo.json")      # tracked from a rendered clip, not from a person
+
+
+@dataclass(frozen=True)
+class Demo:
+    hour: datetime
+    logged: list[Workout]
+    finished: Experiment | None
+    filmed: SetAnalysis | None
+
+
+_one_at_a_time = threading.Lock()
+
+
+@lru_cache(maxsize=2)
+def _build(hour: datetime) -> Demo:
+    logged = workouts(hour)
+    return Demo(hour, logged, _finished_experiment(logged, hour), _filmed_set(logged, hour) if CLIP.is_file() else None)
+
+
+def _shared(hour: datetime) -> Demo:
+    with _one_at_a_time:
+        return _build(hour)
+
+
+async def prepare(now: datetime) -> Demo:
+    """About a second of computing, shared by everyone who starts the demo within the hour. Needs no database."""
+    return await asyncio.to_thread(_shared, now.replace(minute=0, second=0, microsecond=0))
+
+
+async def fill(repo: Repo, demo: Demo) -> None:
+    await repo.save_workouts(demo.logged)
+    await repo.replace_templates(TEMPLATES)
+    await repo.replace_routines(routines(demo.hour))
+    await repo.replace_body_weights(body_weights(demo.hour))
+    if demo.finished:
+        await repo.save_experiment(demo.finished)
+    if demo.filmed:
+        await repo.save_analysis(demo.filmed)
+
+
+def _finished_experiment(logged: list[Workout], now: datetime) -> Experiment | None:
+    """Replays a past test: designed from the log as it was then, observed and concluded from what followed."""
+    then = now - timedelta(days=7 * (WEEKS - BENCH_CHANGE_WEEK) + 1)
+    past = [w for w in logged if w.start_time <= then]
+    draft = experiments.design(None, lift_progress(past, TEMPLATES, Lift.bench, then.date()), TEMPLATES, then,
+                               "demo-experiment-bench")
+    if draft is None:
+        return None
+    running = draft.model_copy(update={"status": ExperimentStatus.running, "started_on": then.date(), "is_demo": True})
+    seen = experiments.observe(running, logged, [], TEMPLATES)
+    return seen.model_copy(update={"status": ExperimentStatus.concluded, "result": experiments.conclude(seen)})
+
+
+def _filmed_set(logged: list[Workout], now: datetime) -> SetAnalysis:
+    """The rendered clip, linked to the latest missed set of the same lift if there is one."""
+    tracked = TrackedSet.model_validate_json(CLIP.read_bytes())
+    link, load, reps = {}, None, None
+    by_id = {t.id: t for t in TEMPLATES}
+    for workout in logged:
+        for exercise in workout.exercises:
+            for item in exercise.sets:
+                if item.type is SetType.failure and by_id[exercise.template_id].lift is tracked.lift:
+                    link = {"linked_workout_id": workout.id, "linked_exercise_index": exercise.index,
+                            "linked_set_index": item.index}
+                    load, reps = item.weight_kg, item.reps
+    request = AnalyseRequest(tracked=tracked, load_kg=load, **link)
+    result = analysis.analyse_set(request, id="demo-analysis", now=now,
+                                  history=similar_sets(logged, TEMPLATES, tracked.lift, load, reps))
+    return result.model_copy(update={"is_demo": True})

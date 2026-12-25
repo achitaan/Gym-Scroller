@@ -1,0 +1,551 @@
+"""Shared contracts. The ONLY module every other module may import from freely.
+
+Rules
+- SI units everywhere (kg, m, s, degrees). Imperial exists only at the UI edge.
+- A value that was not measured is ``None`` with a reason, never a placeholder.
+- Every derived number travels as ``Measure`` (value + 1-sigma + confidence + basis).
+- ``web/src/contracts.gen.ts`` is generated from here: ``make contracts``.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime
+from enum import StrEnum
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class Contract(BaseModel):
+    model_config = ConfigDict(extra="forbid", ser_json_inf_nan="null")
+
+
+Unit01 = Annotated[float, Field(ge=0, le=1)]
+
+
+# ---------- primitives ----------
+class Lift(StrEnum):
+    squat = "squat"
+    bench = "bench"
+    deadlift = "deadlift"
+
+
+class UnitSystem(StrEnum):
+    metric = "metric"
+    imperial = "imperial"
+
+
+class Basis(StrEnum):
+    measured = "measured"        # read off tracked pixels with a metric scale
+    estimated = "estimated"      # model based (e1RM, monocular 3D, ...)
+    logged = "logged"            # typed by the user in Hevy
+    unavailable = "unavailable"
+
+
+class Measure(Contract):
+    value: float | None
+    unit: str
+    sigma: float | None = None            # 1-sigma uncertainty, same unit
+    confidence: Unit01 = 0.0
+    basis: Basis = Basis.unavailable
+    reason: str | None = None             # REQUIRED in practice when value is None
+
+    @classmethod
+    def missing(cls, unit: str, reason: str) -> Measure:
+        return cls(value=None, unit=unit, reason=reason)
+
+
+# ---------- training log (normalised from Hevy) ----------
+class SetType(StrEnum):
+    normal = "normal"
+    warmup = "warmup"
+    dropset = "dropset"
+    failure = "failure"
+
+
+class LoggedSet(Contract):
+    index: int
+    type: SetType = SetType.normal
+    weight_kg: float | None = None
+    reps: int | None = None
+    rpe: float | None = None
+    distance_m: float | None = None
+    duration_s: float | None = None
+
+
+class LoggedExercise(Contract):
+    index: int
+    template_id: str
+    title: str
+    notes: str | None = None
+    superset_id: int | None = None
+    sets: list[LoggedSet]
+
+
+class Workout(Contract):
+    id: str
+    title: str
+    start_time: datetime
+    end_time: datetime | None = None
+    updated_at: datetime | None = None
+    exercises: list[LoggedExercise]
+
+
+class ExerciseTemplate(Contract):
+    id: str
+    title: str
+    type: str
+    primary_muscle: str | None = None
+    secondary_muscles: list[str] = []
+    equipment: str | None = None
+    is_custom: bool = False
+    lift: Lift | None = None              # which competition lift it maps to, if any
+
+
+class RoutineSet(Contract):
+    type: SetType = SetType.normal
+    weight_kg: float | None = None
+    reps: int | None = None
+    rep_range_start: int | None = None
+    rep_range_end: int | None = None
+    distance_m: float | None = None
+    duration_s: float | None = None
+    custom_metric: float | None = None
+
+
+class RoutineExercise(Contract):
+    template_id: str
+    title: str
+    superset_id: int | None = None
+    rest_s: int | None = None
+    notes: str | None = None
+    sets: list[RoutineSet]
+
+
+class Routine(Contract):
+    id: str
+    title: str
+    folder_id: int | None = None
+    notes: str | None = None
+    updated_at: datetime | None = None
+    exercises: list[RoutineExercise]
+
+
+class BodyWeight(Contract):
+    day: date
+    weight_kg: float
+
+
+# ---------- vision output: what leaves the phone (numbers, never pixels) ----------
+class Point2(Contract):
+    x: float                              # pixels, origin top-left
+    y: float
+    score: Unit01
+
+
+class BarSample(Contract):
+    """Plate centre in one frame. score 0 => not seen; x/y then None."""
+    x: float | None
+    y: float | None
+    radius: float | None = None           # plate radius in pixels
+    score: Unit01
+
+
+class Point3(Contract):
+    x: float                              # metres, hip-centred, y DOWN (BlazePose world)
+    y: float
+    z: float
+    score: Unit01
+
+
+class TrackedFrame(Contract):
+    t: float                              # media timestamp in seconds
+    bar: BarSample
+    pose: list[Point2] | None = None      # 33 BlazePose landmarks or None
+    world: list[Point3] | None = None     # 33 BlazePose world landmarks or None
+
+
+class Calibration(Contract):
+    method: Literal["plate_diameter", "manual", "none"]
+    metres_per_pixel: float | None = None
+    sigma_rel: float | None = None        # relative 1-sigma of the scale
+    plate_diameter_m: float | None = 0.45
+
+
+class VideoMeta(Contract):
+    width: int
+    height: int
+    fps: float
+    duration_s: float
+    analysed_fps: float
+
+
+class TrackedSet(Contract):
+    """THE hand-off from vision (browser or server) to analysis."""
+    lift: Lift
+    video: VideoMeta
+    calibration: Calibration
+    frames: list[TrackedFrame] = Field(max_length=7200)
+    pose_model: str | None = None
+    bar_model: str | None = None
+    runtime: str                          # e.g. "onnxruntime-web/wasm"
+    recorded_at: datetime | None = None
+
+
+# ---------- analysis ----------
+class Trajectory(Contract):
+    """Bar path resampled to a uniform clock. Height is up-positive."""
+    t: list[float]
+    x_m: list[float] | None               # horizontal, None when uncalibrated
+    y_m: list[float] | None               # vertical, up positive
+    v_mps: list[float] | None             # vertical velocity
+    v_sigma_mps: list[float] | None
+    a_mps2: list[float] | None
+    x_px: list[float]
+    y_px: list[float]                     # up positive, pixels
+    tracked: list[bool]                   # False = interpolated gap
+
+
+class PhaseSpan(Contract):
+    start_s: float
+    end_s: float
+
+
+class RepOutcome(StrEnum):
+    completed = "completed"
+    failed = "failed"
+    uncertain = "uncertain"
+
+
+class Rep(Contract):
+    index: int                            # 1-based
+    eccentric: PhaseSpan | None
+    concentric: PhaseSpan
+    outcome: RepOutcome
+    outcome_confidence: Unit01
+    mean_velocity: Measure                # m/s
+    peak_velocity: Measure                # m/s
+    rom: Measure                          # m
+    eccentric_duration: Measure           # s
+    concentric_duration: Measure          # s
+    pause_duration: Measure               # s
+    sticking_velocity: Measure            # m/s at the sticking point
+    sticking_height: Measure              # % of concentric ROM
+    path_deviation: Measure               # m, max horizontal drift in concentric
+    angles_at_sticking: dict[str, Measure] = {}   # knee, hip, elbow, torso (deg)
+    depth: Measure                        # squat: hip crease minus knee, m, + = below. else missing
+
+
+class SetMetrics(Contract):
+    reps_detected: int
+    velocity_loss: Measure                # %
+    best_mean_velocity: Measure           # m/s
+    rom_variability: Measure              # % CV of ROM
+    tracking_coverage: Unit01             # share of frames with the bar actually seen
+
+
+class QualityIssue(Contract):
+    # short_clip | low_coverage | no_scale | scale_implausible | noisy_track | rep_hidden | camera_motion | off_axis
+    # | no_pose | no_reps
+    code: str
+    severity: Literal["info", "warn", "blocking"]
+    message: str                          # user-readable, says how to fix it
+
+
+class Evidence(Contract):
+    text: str
+    source: Literal["video", "hevy", "model"]
+    ref: str | None = None                # "rep:3", "workout:<id>", ...
+    value: Measure | None = None
+
+
+class FailurePattern(StrEnum):
+    grind_sticking = "grind_sticking"         # deep sticking region, rest is fine
+    fatigue_decay = "fatigue_decay"           # velocity decays rep over rep
+    bar_drift = "bar_drift"                   # horizontal drift grows
+    hips_rise_first = "hips_rise_first"       # torso pitches while bar stalls
+    short_rom = "short_rom"                   # ROM shrinks
+    load_jump = "load_jump"                   # from history: too big a jump
+    inconclusive = "inconclusive"
+
+
+class FailureHypothesis(Contract):
+    pattern: FailurePattern
+    title: str
+    explanation: str
+    likelihood: Unit01                    # relative support, NOT a calibrated probability
+    evidence: list[Evidence]
+    counter_evidence: list[Evidence] = []
+
+
+class FailureAnalysis(Contract):
+    hypotheses: list[FailureHypothesis]   # sorted, best first
+    summary: str
+    limits: list[str]
+
+
+class RepComparison(Contract):
+    reference_label: str
+    reference_rep: int
+    subject_rep: int
+    dtw_distance: float                   # normalised-velocity units per path step
+    dtw_path: list[tuple[int, int]]       # index pairs on the common 0..100 grid
+    grid: list[float]                     # % concentric time
+    reference_velocity: list[float | None]
+    subject_velocity: list[float | None]
+    velocity_sigma: list[float | None]
+    diverges_at: Measure                  # % of ROM where the gap exceeds noise
+    summary: str
+
+
+class SkeletonFrame(Contract):
+    t: float
+    joints: list[tuple[float, float, float] | None]  # 33 joints; metres; x right, y UP, z toward camera
+    bar: tuple[float, float, float] | None
+
+
+class Reconstruction(Contract):
+    """Monocular 3D. Depth is ESTIMATED: UI must label it so."""
+    frames: list[SkeletonFrame]
+    bones: list[tuple[int, int]]
+    basis: Basis = Basis.estimated
+    note: str
+
+
+class SetAnalysis(Contract):
+    id: str
+    created_at: datetime
+    lift: Lift
+    load_kg: float | None
+    is_demo: bool = False
+    linked_workout_id: str | None = None
+    linked_exercise_index: int | None = None
+    linked_set_index: int | None = None
+    video: VideoMeta
+    calibration: Calibration
+    trajectory: Trajectory
+    reps: list[Rep]
+    metrics: SetMetrics
+    issues: list[QualityIssue]
+    comparison: RepComparison | None      # last/failed rep vs best rep of the set or history
+    failure: FailureAnalysis
+    reconstruction: Reconstruction | None
+
+
+class AnalyseRequest(Contract):
+    tracked: TrackedSet
+    load_kg: float | None = None
+    linked_workout_id: str | None = None
+    linked_exercise_index: int | None = None
+    linked_set_index: int | None = None
+
+
+# ---------- intelligence ----------
+class E1RMPoint(Contract):
+    day: date
+    workout_id: str
+    e1rm: Measure                         # kg, estimated
+    weight_kg: float
+    reps: int
+    rpe: float | None = None
+
+
+class TrendVerdict(StrEnum):
+    improving = "improving"
+    flat = "flat"
+    declining = "declining"
+    not_enough_data = "not_enough_data"
+
+
+class LiftProgress(Contract):
+    lift: Lift
+    template_ids: list[str]
+    points: list[E1RMPoint]
+    fitted: list[tuple[date, float, float, float]]   # day, mean, low, high (80% band)
+    current_e1rm: Measure
+    slope_kg_per_week: Measure
+    verdict: TrendVerdict
+    verdict_reason: str
+    change_points: list[date] = []
+    missed_sets: int = 0
+
+
+class SimilarSet(Contract):
+    workout_id: str
+    workout_title: str
+    day: date
+    exercise_title: str
+    set: LoggedSet
+    similarity: Unit01
+    why: str
+
+
+class ExperimentStatus(StrEnum):
+    proposed = "proposed"
+    running = "running"
+    ready_to_read = "ready_to_read"
+    concluded = "concluded"
+    abandoned = "abandoned"
+
+
+class ExperimentVerdict(StrEnum):
+    supported = "supported"
+    not_supported = "not_supported"
+    inconclusive = "inconclusive"
+
+
+class ExperimentArm(Contract):
+    label: str
+    instruction: str                      # what the lifter does
+
+
+class ExperimentObservation(Contract):
+    day: date
+    arm: Literal["baseline", "intervention"]
+    value: float
+    source_ref: str                       # "workout:<id>" / "analysis:<id>"
+
+
+class ExperimentResult(Contract):
+    verdict: ExperimentVerdict
+    effect: Measure                       # intervention minus baseline
+    probability_better: Unit01 | None     # permutation / bootstrap based
+    n_baseline: int
+    n_intervention: int
+    explanation: str
+    method: str
+
+
+class RoutineChange(Contract):
+    """One atomic edit. Server re-derives the full routine from a fresh GET before writing."""
+    kind: Literal["add_exercise", "add_set", "update_set", "remove_set", "set_note"]
+    exercise_index: int | None = None
+    set_index: int | None = None
+    template_id: str | None = None
+    title: str | None = None
+    set: RoutineSet | None = None
+    sets: list[RoutineSet] | None = None
+    note: str | None = None
+    rationale: str
+
+
+class RoutineProposal(Contract):
+    id: str
+    routine_id: str
+    routine_title: str
+    before: Routine
+    after: Routine
+    changes: list[RoutineChange]
+    reason: str
+    status: Literal["pending", "applied", "rejected", "stale"]
+    is_demo: bool = False
+    created_at: datetime
+    experiment_id: str | None = None
+
+
+class Experiment(Contract):
+    id: str
+    lift: Lift
+    question: str                         # "Do 2 s paused squats raise my sticking-point speed?"
+    hypothesis: str
+    pattern: FailurePattern
+    metric: Literal["e1rm", "sticking_velocity", "mean_velocity_at_load", "path_deviation", "rom_variability"]
+    metric_label: str
+    unit: str
+    higher_is_better: bool
+    minimum_effect: float                 # pre-registered smallest change that matters
+    baseline: ExperimentArm
+    intervention: ExperimentArm
+    sessions_per_arm: int
+    status: ExperimentStatus
+    started_on: date | None = None
+    observations: list[ExperimentObservation] = []
+    result: ExperimentResult | None = None
+    changes: list[RoutineChange] = []     # suggested routine edits, not yet applied
+    evidence: list[Evidence] = []
+    source_analysis_id: str | None = None
+    is_demo: bool = False
+    created_at: datetime
+
+
+class Attempt(Contract):
+    lift: Lift
+    number: Literal[1, 2, 3]
+    weight_kg: float
+    p_make: Unit01
+
+
+class MeetRequest(Contract):
+    lifts: list[Lift] = [Lift.squat, Lift.bench, Lift.deadlift]
+    strategy: Literal["safe", "balanced", "aggressive"] = "balanced"
+    bodyweight_kg: float | None = None
+    sex: Literal["male", "female"] | None = None    # for DOTS only; optional
+    increment_kg: float = 2.5
+    overrides_kg: dict[Lift, list[float]] = {}      # user-typed attempts to evaluate
+    missed_openers: dict[Lift, int] = {}            # live "what now?" replan
+    simulations: int = Field(default=20000, ge=1000, le=100000)
+
+
+class MeetPlan(Contract):
+    attempts: list[Attempt]
+    expected_total_kg: float
+    total_p10_kg: float
+    total_p50_kg: float
+    total_p90_kg: float
+    p_bomb_out: Unit01
+    histogram: list[tuple[float, float]]             # total, probability mass
+    dots_p50: float | None
+    strength: dict[Lift, Measure]
+    assumptions: list[str]
+    missing_lifts: list[Lift]
+
+
+class Recommendation(Contract):
+    id: str
+    title: str                            # imperative, <= 60 chars
+    body: str
+    priority: int                         # 1 = do this first
+    lift: Lift | None
+    kind: Literal["film", "experiment", "load", "deload", "technique", "log_better", "meet"]
+    evidence: list[Evidence]
+    confidence: Unit01
+    limits: list[str]
+    action: Literal["open_film", "open_experiment", "open_meet", "open_proposal", "none"] = "none"
+    experiment: Experiment | None = None  # draft; persisted only if the user accepts
+
+
+class CoachBrief(Contract):
+    generated_at: datetime
+    headline: str
+    recommendations: list[Recommendation]
+    data_window_days: int
+    workouts_considered: int
+    steps: list[str]                      # agent trace: what was looked at, in order
+
+
+# ---------- account ----------
+class Session(Contract):
+    authenticated: bool
+    is_demo: bool = False
+    username: str | None = None
+    profile_pic: str | None = None
+    units: UnitSystem = UnitSystem.metric
+    hevy_configured: bool                 # False => server has no OAuth client; UI explains
+    body_measurements_consent: bool = False
+    last_sync_at: datetime | None = None
+    workout_count: int = 0
+    csrf_token: str | None = None
+
+
+class SyncResult(Contract):
+    workouts: int
+    templates: int
+    routines: int
+    body_weights: int
+    finished_at: datetime
+    partial: bool = False
+    message: str | None = None
+
+
+class ApiError(Contract):
+    code: str
+    message: str

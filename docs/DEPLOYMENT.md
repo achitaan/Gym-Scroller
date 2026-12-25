@@ -1,0 +1,74 @@
+# Deployment
+
+One container serves the API and the web app. It needs PostgreSQL and HTTPS. In production the server refuses to start with a
+plain http address, because the session cookie must be secure.
+
+## 1. Create the Hevy OAuth app
+
+At <https://developers.hevy.com/apps>:
+
+- **Redirect URI**: `https://YOUR_HOST/api/auth/hevy/callback`. It must match exactly: same host, https, no slash at the end
+- **Scopes**: `read-workout`, `modify-routine` (includes reading routines), `read-exercise`, `read-profile`, `read-body-measurement`
+- **Webhook URL** (optional): `https://YOUR_HOST/api/hevy/webhook`
+
+Creating an app needs Hevy Pro. An app that is not reviewed yet works for 10 Hevy accounts.
+
+Hevy asks each user for all scopes of the app at once. Body weight is still only read when the user ticks the separate box before
+connecting. If you leave `read-body-measurement` off, only the automatic DOTS score is lost; people can type their body weight.
+
+## 2. Configure
+
+```bash
+cp .env.example .env
+```
+
+Then edit `.env`:
+
+| Variable | Value |
+|---|---|
+| `SA_ENV` | `production`. The example says `development`, which skips the checks below. Compose always uses `production` |
+| `SA_PUBLIC_URL` | `https://YOUR_HOST`, no slash at the end |
+| `SA_HEVY_CLIENT_ID`, `SA_HEVY_CLIENT_SECRET` | from step 1. Without them the server runs, but only the synthetic lifter works |
+| `SA_TRUSTED_PROXIES` | how many proxies stand in front of the server, usually `1`. The limit on new demo accounts per address depends on it |
+| `SA_TOKEN_KEY` | encrypts the stored Hevy tokens. The file has the command to make one and the steps to change it later |
+| `SA_SESSION_SECRET` | at least 32 characters. The file has the command |
+| `POSTGRES_PASSWORD` | letters and digits only, because it becomes part of a URL. Used by compose only |
+
+With `SA_ENV=production` the server refuses to start when the token key or session secret is missing, when the address is not
+https, or when the database is not PostgreSQL. It says which.
+
+Keep `SA_TOKEN_KEY` safe. If you lose it, everyone has to connect again. If it leaks together with the database, the tokens are
+exposed.
+
+## 3. Run
+
+```bash
+docker compose up -d --build
+```
+
+Set `VITE_CONTACT_EMAIL` in `.env` first. It is the contact on the privacy page, and it is built into the web app, so rebuild after
+you change it. Without it the page says that no contact is set. If you build without compose, pass it as a build argument.
+
+Set `WITH_VISION=1` in the same way to include the server tracker (about 250 MB more). No screen of the app uses it today; it answers
+`POST /api/analyses/upload`, which is 501 without it.
+
+Database migrations run at every start. The app listens on port 8000 over plain http, so put a proxy with a certificate in front.
+
+Without compose, deploy the `Dockerfile` to any container host with a managed PostgreSQL. Set the variables above and
+`SA_DATABASE_URL`; a `postgres://` address from the host works as it is.
+
+Run **one replica**. Hevy allows 1,000 requests per 5 minutes per IP address, and the app counts them in memory.
+
+## 4. Check
+
+```bash
+curl https://YOUR_HOST/api/healthz
+```
+
+It answers `{"status":"ok"}`. Then connect a Hevy account you control, sync, apply one routine edit, look at it in Hevy, and
+disconnect.
+
+## Backups
+
+Disconnecting deletes the live rows at once. Backups are not touched. The Hevy developer terms (clause 9) allow isolated backups
+until a documented cycle purges them. Pick a cycle, for example 30 days, write it down, and repeat the deletions after a restore.
