@@ -47,6 +47,7 @@ AI_BODY_LIMITS = {"/authorize": 64_000, "/token": 64_000, "/register": 64_000, "
 BODY_PATIENCE_S, BODY_MIN_SPEED = 20, 20_000
 SILENT_S = 3                            # after this, a new upload of the same user replaces the one that went silent
 LARGE_BODIES_AT_ONCE = 50_000_000       # bytes: 20 people who send 2.5 MB each
+LONG_S = 20                             # an upload that takes longer gives way when somebody else finds no place
 READ_AT_ONCE, TURN_S = 2, 10            # reading a set takes twenty times its size in memory, for about half a second
 VIDEOS_AT_ONCE = 2                      # these wait on the disk, and one is tracked at a time
 
@@ -212,9 +213,9 @@ class Upload:
     """A large body on its way in. It counts until it has been answered, because it stays in memory until then."""
 
     def __init__(self, room: Room, user_id: str, size: int, is_demo: bool):
-        self._room, self._user_id, self.size, self.is_demo = room, user_id, size, is_demo
+        self._room, self.user_id, self.size, self.is_demo = room, user_id, size, is_demo
         self.waiting: asyncio.Timeout | None = None     # while the next part of the body is awaited
-        self.heard = time.monotonic()
+        self.began = self.heard = time.monotonic()
         self._has_turn = False
 
     @property
@@ -235,13 +236,14 @@ class Upload:
         if self._has_turn:
             self._room.turns.release()
         self._has_turn = False
-        self._room.remove(self._user_id, self)
+        self._room.remove(self)
 
 
 class Room:
     """Large bodies take memory before anything can be checked, so each user sends one at a time and all together no
     more than fits. Whoever finds no place hears it at once and tries again: nothing was lost, the page keeps the set.
-    Anybody can open demo accounts, so those get half of the room and cannot shut out the others."""
+    Anybody can open demo accounts, so those get half of the room and cannot shut out the others. Nor can a few who
+    send slowly on purpose: when there is no place, those who have been sending for long give theirs up."""
 
     def __init__(self, capacity: int):
         self.capacity, self.turns = capacity, asyncio.Semaphore(READ_AT_ONCE)
@@ -255,17 +257,29 @@ class Room:
         if mine and not mine.is_silent:
             raise AppError(429, "still_sending", "You are already sending something. Try again when it has arrived.")
         others = [u for u in self._inside.values() if u is not mine]
-        if (sum(u.size for u in others) + size > self.capacity
-                or is_demo and sum(u.size for u in others if u.is_demo) + size > self.capacity // 2):
+        leaving = [mine] if mine else []    # a phone that changed networks: its old connection is dead, unknown to us
+        for slow in sorted(others, key=lambda u: u.began):
+            if self._fits(others, size, is_demo):
+                break
+            helps = slow.is_demo or sum(u.size for u in others) + size > self.capacity
+            if helps and slow.waiting and time.monotonic() - slow.began > LONG_S:
+                others.remove(slow)
+                leaving.append(slow)
+        if not self._fits(others, size, is_demo):
             raise AppError(503, "busy", "Many people are sending something right now. Try again in a few seconds.")
-        if mine:            # a phone that changed networks: its old connection is dead, but nobody told us
-            mine.give_up()
+        for upload in leaving:
+            upload.give_up()
+            self.remove(upload)
         self._inside[user_id] = Upload(self, user_id, size, is_demo)
         return self._inside[user_id]
 
-    def remove(self, user_id: str, upload: Upload) -> None:
-        if self._inside.get(user_id) is upload:
-            del self._inside[user_id]
+    def _fits(self, others: list[Upload], size: int, is_demo: bool) -> bool:
+        return (sum(u.size for u in others) + size <= self.capacity
+                and (not is_demo or sum(u.size for u in others if u.is_demo) + size <= self.capacity // 2))
+
+    def remove(self, upload: Upload) -> None:
+        if self._inside.get(upload.user_id) is upload:
+            del self._inside[upload.user_id]
 
 
 class SecurityHeaders:
@@ -350,12 +364,12 @@ class BodyLimit:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         path, length = scope["path"], Headers(scope=scope).get("content-length", "")
-        declared = int(length) if length.isdecimal() else None
+        declared = int(length) if length.isdecimal() and len(length) <= 18 else None
         is_large = scope["method"] == "POST" and path in self.large
         limit = self.large[path] if is_large else AI_BODY_LIMITS.get(path, JSON_BODY_LIMIT)
         upload = None
         try:
-            if (declared or 0) > limit:
+            if len(length) > 18 or (declared or 0) > limit:
                 raise AppError(413, "http_413", TOO_LARGE)
             if is_large or path not in AI_BODY_LIMITS and (declared or 0) > SMALL_BODY_LIMIT:
                 upload = await self.admit(Request(scope), limit if declared is None else declared)

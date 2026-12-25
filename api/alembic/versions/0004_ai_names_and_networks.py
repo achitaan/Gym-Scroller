@@ -14,6 +14,9 @@ def upgrade() -> None:
     op.create_index("ix_ai_clients_network", "ai_clients", ["network"])
     with op.batch_alter_table("ai_connections") as table:
         table.alter_column("app_name", existing_type=sa.String(80), type_=sa.String(200), existing_nullable=False)
+    # The pages take a bare "Claude" for the real one, so an app that gave itself that name must not keep it bare.
+    op.execute("UPDATE ai_connections SET app_name = substr(app_name || ' (' || returns_to || ')', 1, 200) "
+               "WHERE kind = 'other'")
 
 
 def downgrade() -> None:

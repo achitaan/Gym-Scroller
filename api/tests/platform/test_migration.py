@@ -1,6 +1,7 @@
 """The migration must build the same schema as the models. Set SA_TEST_POSTGRES_URL to check PostgreSQL as well."""
 import asyncio
 import os
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -31,6 +32,26 @@ def test_migration_matches_models_on_sqlite(tmp_path):
     url = f"sqlite+aiosqlite:///{tmp_path}/m.db"
     for command in (["upgrade", "head"], ["check"], ["downgrade", "base"]):
         alembic(url, *command)
+
+
+def test_an_app_that_called_itself_claude_loses_the_bare_name(tmp_path):
+    url, file = f"sqlite+aiosqlite:///{tmp_path}/m.db", f"{tmp_path}/m.db"
+    alembic(url, "upgrade", "0003")
+    with sqlite3.connect(file) as db:
+        for table, row in (("users", {"id": "u"}), ("ai_clients", {"id": "x"}), ("ai_clients", {"id": "y"})):
+            needed = [c[1] for c in db.execute(f"PRAGMA table_info({table})") if c[3] and c[4] is None]
+            values = {column: "0" for column in needed} | row
+            places = ", ".join("?" * len(values))
+            db.execute(f"INSERT INTO {table} ({', '.join(values)}) VALUES ({places})", [*values.values()])
+        db.execute("INSERT INTO ai_connections (id, user_id, client_id, app_name, kind, returns_to, shares_training, "
+                   "created_at) VALUES ('a', 'u', 'x', 'Claude', 'other', 'evil.example', 0, '2026-12-01'), "
+                   "('b', 'u', 'y', 'Claude', 'claude', 'claude.ai', 1, '2026-12-01')")
+    db.close()
+    alembic(url, "upgrade", "head")
+    with sqlite3.connect(file) as db:
+        names = db.execute("SELECT app_name FROM ai_connections ORDER BY id").fetchall()
+    db.close()
+    assert names == [("Claude (evil.example)",), ("Claude",)]
 
 
 @pytest.fixture

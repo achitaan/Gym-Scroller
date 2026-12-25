@@ -149,6 +149,11 @@ class Endless(httpx.AsyncByteStream):
             yield b" " * 10_000
 
 
+async def test_an_absurd_length_is_refused(harness):
+    refused = await harness.browser().post("/api/auth/demo", content=b"{}", headers={"content-length": "0" * 5000})
+    assert refused.status_code == 413
+
+
 @pytest.mark.parametrize("path", ["/api/calls", "/api/hevy/webhook", "/api/auth/demo", "/api/nothing"])
 async def test_a_stranger_sends_little(harness, path):
     stranger, body = harness.browser(), Endless()
@@ -271,6 +276,23 @@ async def test_demo_accounts_cannot_fill_the_whole_room(harness):
     assert refused.status_code == 503
     assert (await member.post("/api/analyses", content=b" " * 12_000_000)).status_code == 422
     assert {(await one.finish()).status_code for one in held} == {422}
+
+
+async def test_slow_uploads_give_way_when_the_room_is_full(harness, monkeypatch):
+    """Otherwise a few accounts that send as slowly as allowed keep everybody else out for as long as they like."""
+    slow, member, late = [harness.browser() for _ in range(2)], harness.browser(), harness.browser()
+    for demo in (*slow, late):
+        await demo.demo()
+    await member.connect(harness.hevy, "u1")
+    held = [*await sending(harness, slow[0], size=12_000_000), *await sending(harness, slow[1], size=12_000_000),
+            *await sending(harness, member, size=16_000_000)]
+    size = {"content-length": "3000000"}
+    assert (await late.post("/api/analyses", content=Endless(), headers=size)).status_code == 503       # still new
+    monkeypatch.setattr("second_attempt.security.LONG_S", 0)
+    assert (await late.post("/api/analyses", content=b" " * 3_000_000)).status_code == 422
+    assert (await asyncio.wait_for(held[0].answer, 5)).status_code == 408                               # the oldest
+    assert [(await one.finish()).status_code for one in held[1:]] == [422, 422]                         # nobody else
+    assert not harness.services.large_bodies
 
 
 def test_compose_publishes_the_app_on_this_machine_only():

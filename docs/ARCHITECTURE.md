@@ -88,6 +88,10 @@ At the root of the site, because clients look for them there: `/mcp`, `/authoriz
 
 ## HTTP API (all under `/api`)
 
+**Large bodies** (filmed sets) are held in memory until they are checked, so `security.py` lets each user send one at a time and all
+together no more than 50 MB; demo accounts share half of that. Without a session 64 kB is the most. Who falls behind 20 kB/s is cut off.
+When the room is full, uploads that have run for over 20 s give way, and the web app asks again by itself.
+
 Session cookie: `__Host-sa_session` (HttpOnly, Secure, SameSite=Lax) when `SA_PUBLIC_URL` is https, else `sa_session` without
 Secure. Every request that is not a GET needs the header `X-CSRF-Token` = `Session.csrf_token`, except `/auth/demo` and the
 webhook. Errors are an `ApiError` body with a matching status. Each user has request limits; past them the answer is 429.

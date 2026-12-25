@@ -63,6 +63,9 @@ Without compose, deploy the `Dockerfile` to any container host with a managed Po
 
 Run **one replica**. Hevy allows 1,000 requests per 5 minutes per IP address, and the app counts them in memory.
 
+Give it **1.5 GB of memory**. It idles near 200 MB. A set made to be as costly as possible (16 MB, the largest allowed) took it from
+217 to 628 MB for a moment, and two sets are read at a time. All unfinished uploads together are kept under 50 MB.
+
 ## 4. Check
 
 ```bash
