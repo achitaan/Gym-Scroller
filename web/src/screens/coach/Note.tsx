@@ -47,7 +47,7 @@ export function Note({ note, onRep, place = "coach" }: { note: CoachNote; onRep?
   };
   return (
     <article className="note">
-      <p className="quiet">{origin(note.author, note.evidence)}</p>
+      <p className="quiet">{origin(note)}</p>
       <blockquote>
         <h3 dir="auto">{title}</h3>
         <p dir="auto"><Words text={note.body} evidence={note.evidence} onFigure={show} /></p>

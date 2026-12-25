@@ -1,4 +1,5 @@
 import type { Call, CallDuel, Caller, CallGuess } from "@/contracts";
+import { callerApp } from "../coach/appName";
 
 export const EASE = 5;           // points per press of a button; the slider and the arrow keys go one by one
 export const LOWEST = 1, HIGHEST = 99;
@@ -27,7 +28,7 @@ export function inTwenty(percent: number): string {
 /** Two AI apps can share a name, so the id tells them apart. */
 export const key = (c: Caller) => `${c.by}:${c.id ?? c.name ?? ""}`;
 export const nameOf = (c: Caller, start = true): string =>
-  c.by === "you" ? (start ? "You" : "you") : c.by === "app" ? (start ? "The app" : "the app") : c.name ?? "Your AI";
+  c.by === "you" ? (start ? "You" : "you") : c.by === "app" ? (start ? "The app" : "the app") : callerApp(c, start);
 
 export function list(names: string[]): string {
   return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;

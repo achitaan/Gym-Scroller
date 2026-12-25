@@ -3,20 +3,32 @@ import asyncio
 import json
 import logging
 import os
+import re
 import subprocess
 import tempfile
 from pathlib import Path
 
+import httpx
 import pytest
 import uvicorn
 from starlette.requests import HTTPConnection
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
+from second_attempt.errors import invalid
 from second_attempt.routes import training
 from second_attempt.routes.analyses import UPLOAD_PREFIX, delete_abandoned_uploads
-from second_attempt.security import JSON_BODY_LIMIT, BodyLimit, Quota, client_address
+from second_attempt.security import (
+    BODY_MIN_SPEED,
+    BODY_PATIENCE_S,
+    READ_AT_ONCE,
+    SESSION_COOKIE,
+    SMALL_BODY_LIMIT,
+    BodyLimit,
+    Quota,
+    client_address,
+)
 
-from ..platform.conftest import make_settings, running
+from ..platform.conftest import Browser, Held, make_settings, running
 
 FORWARDED = "x-forwarded-for"
 
@@ -62,24 +74,27 @@ def test_the_image_takes_the_address_from_whoever_can_be_trusted(tmp_path, proxi
 
 
 async def test_a_body_may_be_slow_but_not_endless(harness, monkeypatch):
-    monkeypatch.setattr("second_attempt.security.BODY_GRACE_S", 0.2)
+    monkeypatch.setattr("second_attempt.security.BODY_PATIENCE_S", 0.2)
     monkeypatch.setattr("second_attempt.security.BODY_MIN_SPEED", 1000)
 
-    async def body(size: int, pause: float = 0.05):
-        for _ in range(10):
+    async def body(*sizes: int, pause: float = 0.05):
+        for size in sizes:
             yield b" " * size
             await asyncio.sleep(pause)
     browser = harness.browser()
-    phone = await browser.post("/api/meet/plan", content=body(100))
-    assert phone.status_code != 408                                     # half a second, but at a useful speed
-    trickle = await browser.post("/api/meet/plan", content=body(1))
-    assert trickle.status_code == 408 and trickle.headers["connection"] == "close"
-    monkeypatch.setattr("second_attempt.security.BODY_PAUSE_S", 0.1)
-    assert (await browser.post("/api/meet/plan", content=body(1000, pause=0.3))).status_code == 408
+    await browser.demo()
+    for path in ("/api/meet/plan", "/api/analyses"):
+        phone = await browser.post(path, content=body(*[100] * 10))
+        assert phone.status_code == 422                             # half a second, but at a useful speed
+        for trickle in (body(*[1] * 10), body(50_000, *[1] * 10), body(1000, 1000, pause=0.4)):
+            refused = await browser.post(path, content=trickle)
+            assert refused.status_code == 408 and refused.headers["connection"] == "close"
+    minute = 3_000_000 / 50_000                                     # a slow phone and the longest set most people film
+    assert BODY_MIN_SPEED * minute < 3_000_000 and BODY_PATIENCE_S < minute
 
 
 async def test_waiting_for_the_client_to_leave_is_not_a_slow_body(monkeypatch):
-    monkeypatch.setattr("second_attempt.security.BODY_PAUSE_S", 0.05)
+    monkeypatch.setattr("second_attempt.security.BODY_PATIENCE_S", 0.05)
     left = [{"type": "http.request", "body": b"x", "more_body": False}]
     got = []
 
@@ -115,20 +130,154 @@ def test_quota_memory_is_bounded_and_the_window_slides(monkeypatch):
 
 @pytest.mark.parametrize("path", ["/api/analyses", "/api/analyses/upload"])
 async def test_large_bodies_are_not_read_before_sign_in(harness, path):
-    read = 0
-
-    async def body():
-        nonlocal read
-        for _ in range(20):
-            read += JSON_BODY_LIMIT
-            yield b" " * JSON_BODY_LIMIT
-    stranger = harness.browser()
-    refused = await stranger.post(path, content=body())
-    assert refused.status_code == 401 and refused.json()["code"] == "not_signed_in" and read == 0
+    stranger, body = harness.browser(), Endless()
+    refused = await stranger.post(path, content=body)
+    assert refused.status_code == 401 and refused.json()["code"] == "not_signed_in" and body.read == 0
     await stranger.demo()
     del stranger.headers["X-CSRF-Token"]
-    refused = await stranger.post(path, content=body())
-    assert refused.status_code == 403 and refused.json()["code"] == "csrf" and read == 0
+    refused = await stranger.post(path, content=body)
+    assert refused.status_code == 403 and refused.json()["code"] == "csrf" and body.read == 0
+    assert not harness.services.large_bodies and not harness.services.videos
+
+
+class Endless(httpx.AsyncByteStream):
+    read = 0
+
+    async def __aiter__(self):
+        while self.read < 20_000_000:
+            self.read += 10_000
+            yield b" " * 10_000
+
+
+@pytest.mark.parametrize("path", ["/api/calls", "/api/hevy/webhook", "/api/auth/demo", "/api/nothing"])
+async def test_a_stranger_sends_little(harness, path):
+    stranger, body = harness.browser(), Endless()
+    stranger.cookies.set(SESSION_COOKIE, "x" * 43)
+    refused = await stranger.post(path, content=body, headers={"content-length": "990000"})
+    assert refused.status_code == 401 and body.read == 0
+    refused = await stranger.post(path, content=body)               # does not say how much is coming
+    assert refused.status_code != 500 and body.read <= SMALL_BODY_LIMIT + 10_000
+    small = await stranger.post(path, content=b" " * 60_000)
+    assert small.status_code not in (408, 413, 500)
+
+
+async def sending(harness, *people: Browser, size: int = 2_500_000) -> list[Held]:
+    """Each has sent the start of a set, and the server waits for the rest."""
+    room = harness.services.large_bodies
+    held = [Held(person, "/api/analyses", b" " * size, {"content-length": str(size)}) for person in people]
+    for _ in range(1000):
+        if len(room) >= len(people) or all(one.answer.done() for one in held):
+            break
+        await asyncio.sleep(0.01)
+    return held
+
+
+async def test_one_user_sends_one_large_body_at_a_time(harness):
+    greedy, other = harness.browser(), harness.browser()
+    await greedy.demo()
+    await other.demo()
+    [first] = await sending(harness, greedy)
+    assert harness.services.sessions.kw["bind"].pool.checkedout() == 0          # nobody waits for a database connection
+    for path, size in (("/api/analyses", 2_500_000), ("/api/meet/plan", 990_000)):
+        second = Endless()
+        refused = await asyncio.wait_for(greedy.post(path, content=second, headers={"content-length": str(size)}), 5)
+        assert refused.status_code == 429 and refused.json()["code"] == "still_sending" and second.read == 0
+        assert refused.headers["retry-after"] == "5"
+    assert (await greedy.post("/api/meet/plan", json={"simulations": 1000})).status_code == 200      # a small one
+    assert (await other.post("/api/analyses", content=b" " * 70_000)).status_code == 422             # read, but no JSON
+    assert (await first.finish()).status_code == 422
+    assert (await greedy.post("/api/analyses", content=b" " * 70_000)).status_code == 422            # its place is free
+    assert not harness.services.large_bodies
+
+
+async def test_a_dead_upload_makes_room_for_the_next_try(harness, monkeypatch):
+    """A phone that goes from Wi-Fi to mobile data leaves a connection behind that nobody closes."""
+    monkeypatch.setattr("second_attempt.security.SILENT_S", 0.05)
+    phone = harness.browser()
+    await phone.demo()
+    [dead] = await sending(harness, phone)
+    await asyncio.sleep(0.1)
+    [again] = await sending(harness, phone)
+    assert (await asyncio.wait_for(dead.answer, 5)).status_code == 408
+    assert (await again.finish()).status_code == 422
+    assert not harness.services.large_bodies
+
+
+async def test_a_lost_connection_gives_the_place_back(harness):
+    async def gone():
+        yield b" " * 1000
+        raise ConnectionError
+    phone = harness.browser()
+    await phone.demo()
+    await phone.post("/api/analyses", content=gone(), headers={"content-length": "2500000"})
+    assert not harness.services.large_bodies
+    [held] = await sending(harness, phone)
+    assert len(harness.services.large_bodies) == 1
+    held.answer.cancel()
+    await asyncio.sleep(0.1)
+    assert not harness.services.large_bodies
+
+
+async def test_all_large_bodies_together_fit_into_memory(harness):
+    """Twenty people send a set at the same time. More than that is told to come back, before anything is read."""
+    people = [harness.browser() for _ in range(23)]
+    for n, person in enumerate(people):
+        await person.connect(harness.hevy, f"u{n}")
+    held = await sending(harness, *people[:20])
+    body = Endless()
+    refused = await people[20].post("/api/analyses", content=body, headers={"content-length": "2500000"})
+    assert refused.status_code == 503 and refused.json()["code"] == "busy" and body.read == 0
+    refused = await people[21].post("/api/meet/plan", content=body, headers={"content-length": "70000"})
+    assert refused.status_code == 503 and body.read == 0
+    assert (await people[22].post("/api/analyses", content=body)).status_code == 503       # may be of any length
+    assert {(await one.finish()).status_code for one in held} == {422}
+    assert (await people[20].post("/api/analyses", content=b" " * 70_000)).status_code == 422
+
+
+async def test_few_sets_are_read_at_the_same_time(harness, monkeypatch):
+    now_read, most = 0, 0
+
+    async def read(*_):
+        nonlocal now_read, most
+        now_read += 1
+        most = max(most, now_read)
+        await asyncio.sleep(0.3)
+        now_read -= 1
+        raise invalid("Read.")
+    monkeypatch.setattr("second_attempt.routes.analyses.analyse_and_store", read)
+    tracked = (Path(__file__).parents[2] / "second_attempt/demo/tracked_demo.json").read_bytes()
+    people, body = [harness.browser() for _ in range(5)], b'{"tracked": ' + tracked + b"}"
+    for person in people:
+        await person.demo()
+        person.headers["content-type"] = "application/json"
+
+    async def all_send() -> set[str]:
+        answers = await asyncio.gather(*(person.post("/api/analyses", content=body) for person in people))
+        return {answer.json()["message"] for answer in answers}
+    assert await all_send() == {"Read."} and most == READ_AT_ONCE
+    assert await all_send() == {"Read."} and most == READ_AT_ONCE       # each gave its turn back
+    monkeypatch.setattr("second_attempt.security.TURN_S", 0.01)
+    assert await all_send() == {"Read."} and most > READ_AT_ONCE        # nobody waits for ever
+    assert not harness.services.large_bodies
+
+
+async def test_demo_accounts_cannot_fill_the_whole_room(harness):
+    demos, member = [harness.browser() for _ in range(3)], harness.browser()
+    for demo in demos:
+        await demo.demo()
+    await member.connect(harness.hevy, "u1")
+    held = await sending(harness, *demos[:2], size=12_000_000)
+    refused = await demos[2].post("/api/analyses", content=Endless(), headers={"content-length": "12000000"})
+    assert refused.status_code == 503
+    assert (await member.post("/api/analyses", content=b" " * 12_000_000)).status_code == 422
+    assert {(await one.finish()).status_code for one in held} == {422}
+
+
+def test_compose_publishes_the_app_on_this_machine_only():
+    """Straight from outside there is no certificate, and anybody could make up the address that the limits go by."""
+    compose = (Path(__file__).parents[3] / "compose.yaml").read_text()
+    published = re.findall(r"ports: \[(.*)\]", compose)
+    assert published == ['"127.0.0.1:8000:8000"'] and compose.count("ports:") == 1
 
 
 async def test_host_header_does_not_skip_the_csrf_check(harness):

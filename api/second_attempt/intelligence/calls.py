@@ -78,7 +78,6 @@ FEW_MISSES = 5
 BINS = ((0.0, 0.5), (0.5, 0.75), (0.75, 0.9), (0.9, 1.0))
 
 YOU, APP = Caller(by="you"), Caller(by="app")
-UNKNOWN_APP = "client:"     # how the id of an AI app begins that we do not know by the address it returns to
 
 NO_RPE = ("Most of your recent sets have no RPE, so the app has to guess how much you had left. Its number is often "
           "too low then.")
@@ -123,7 +122,7 @@ class CallRecord(Contract):
 
 
 def caller_key(caller: Caller) -> tuple[str, str]:
-    """Who gave a number. An AI app chooses its own name and can change it, so the name says nothing."""
+    """Who gave a number. An AI app chooses its own name and can change it, so the name decides nothing."""
     return caller.by, caller.id or caller.name or ""
 
 
@@ -309,25 +308,15 @@ def view(call: CallRecord, verdict: Verdict, now: datetime) -> Call:
 
 
 def tell_apart(calls: list[Call]) -> list[Call]:
-    """Newest first. Two apps can go by one name, and one can call itself "You". Those get their address as well, and
-    so does every app that is not known by its address, whatever name it chose."""
-    apps: dict[tuple[str, str], Caller] = {}
+    """Newest first. An app goes by its newest name, and apps that share one are numbered."""
+    labels: dict[tuple[str, str], str] = {}
     for call in calls:
         for caller in call.called:
             if caller.by == "ai":
-                apps.setdefault(caller_key(caller), caller)
-    labels = {key: _name(app) for key, app in apps.items()}
-
-    def shared(key: tuple[str, str]) -> bool:
-        return [label.casefold() for label in labels.values()].count(labels[key].casefold()) > 1
-
-    def add(key: tuple[str, str]) -> str:
-        return f"{labels[key]} ({apps[key].address})" if apps[key].address else labels[key]
-    reserved = {"you", "the app"}
-    labels |= {key: add(key) for key in labels
-               if shared(key) or key[1].startswith(UNKNOWN_APP) or labels[key].casefold() in reserved}
+                labels.setdefault(caller_key(caller), _name(caller))
     by_age = dict.fromkeys(caller_key(c) for call in reversed(calls) for c in call.called if c.by == "ai")
-    twins = [key for key in by_age if shared(key)]
+    taken = [label.casefold() for label in labels.values()]
+    twins = [key for key in by_age if taken.count(labels[key].casefold()) > 1]
     for number, key in enumerate(twins, 1):
         labels[key] += f", {number}"
 

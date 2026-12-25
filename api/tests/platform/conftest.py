@@ -53,6 +53,23 @@ class Harness:
             return {t.__tablename__: await db.scalar(select(func.count()).select_from(t)) for t in [User, *USER_TABLES]}
 
 
+class Held:
+    """A request whose body stops in the middle until `finish`."""
+
+    def __init__(self, http, path: str, body: bytes, headers: dict):
+        self._go, self._body = asyncio.Event(), body
+        self.answer = asyncio.create_task(http.post(path, content=self._parts(), headers=headers))
+
+    async def _parts(self):
+        yield self._body[:5]
+        await self._go.wait()
+        yield self._body[5:]
+
+    async def finish(self) -> httpx.Response:
+        self._go.set()
+        return await asyncio.wait_for(self.answer, 10)
+
+
 @asynccontextmanager
 async def started(app):
     """In a task of its own, as under uvicorn: pytest ends a fixture in another task than it began, and the task group

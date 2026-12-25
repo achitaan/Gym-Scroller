@@ -4,6 +4,7 @@ import { useAction, useResource } from "@/api/resource";
 import type { AiRequest } from "@/contracts";
 import { Button, Checkbox, Link, Notice, Page } from "@/ui";
 import { useSession } from "@/ui/session";
+import { appLabel, quoted } from "./coach/appName";
 import { APP_NAME } from "./coach/prompts";
 import { Loaded } from "./shared";
 import { AuthError, WaysIn } from "./Welcome";
@@ -46,11 +47,12 @@ function End({ title, children }: { title: string; children: ReactNode }) {
 
 const Over = () => <End title="This request is no longer open">It ran out, was answered already, or was started in another browser. Go back to Claude or ChatGPT and connect Second Attempt again from there.</End>;
 
-/** The server sends the browser here when it cannot even ask, so there is no request to show. */
+/** The server sends the browser here when it cannot even ask, so there is no request to show. Any site can open this page
+ *  too, so it may not say what was shared: nothing here knows. */
 function Problem({ code }: { code: string }) {
-  if (code === "unknown_app") return <End title="Add Second Attempt to your AI app again">We no longer know the app that sent you here, so it cannot connect. Nothing was shared. In your AI app, remove Second Attempt from the connectors, then add it again.</End>;
-  if (code === "too_many") return <End title="Too many attempts to connect">Nothing was shared. Wait a few minutes, then connect again from your AI app.</End>;
-  return <End title="Your AI app could not connect">It sent something we cannot use. Nothing was shared. Go back to your AI app and try again from there.</End>;
+  if (code === "unknown_app") return <End title="Add Second Attempt to your AI app again">We no longer know the app that sent you here, so it cannot connect. In your AI app, remove Second Attempt from the connectors, then add it again.</End>;
+  if (code === "too_many") return <End title="Too many attempts to connect">Wait a few minutes, then connect again from your AI app.</End>;
+  return <End title="Your AI app could not connect">It sent something we cannot use. Go back to your AI app and try again from there.</End>;
 }
 
 function Ask({ id, failure }: { id: string; failure: ReactNode }) {
@@ -128,7 +130,7 @@ function Consent({ request: r, failure, onOver }: { request: AiRequest; failure:
   if (next) {
     return (
       <div className="stack measure-col">
-        <h1>{choice ? `${r.app_name} may read what you chose` : `${r.app_name} was not connected`}</h1>
+        <h1>{choice ? `${appLabel(r.app_name, r.kind)} may read what you chose` : `${appLabel(r.app_name, r.kind)} was not connected`}</h1>
         <p className="lede">You are going back to {r.on_this_computer ? "the program that asked" : r.returns_to}.</p>
         <p className="muted">If nothing happens, <a href={next}>continue by hand</a>.</p>
       </div>
@@ -139,8 +141,8 @@ function Consent({ request: r, failure, onOver }: { request: AiRequest; failure:
       <header>
         {failure}
         <div className="stack">
-          <h1 className="hero">{r.app_name} wants to connect</h1>
-          <p className="muted">It would read what is listed here, leave notes and suggest tests. You decide on each suggestion. The app chose its name itself, so check where you go back to.</p>
+          <h1 className="hero">{r.kind === "other" ? `An app called ${quoted(r.app_name)}` : APP_NAME[r.kind]} wants to connect</h1>
+          <p className="muted">It would read what is listed here, leave notes and suggest tests. You decide on each suggestion.{r.kind === "other" && " The app chose its name itself, so check where you go back to."}</p>
         </div>
         <dl className="asker">
           <div><dt>You go back to</dt><dd className="host">{r.on_this_computer ? "This computer" : r.returns_to}</dd></div>
@@ -156,18 +158,23 @@ function Consent({ request: r, failure, onOver }: { request: AiRequest; failure:
         <ul className="bullets">
           <li>What the camera measured in each filmed set: the lift, the date, and for every rep the bar speed, where it slowed, the bar path and whether it was made or missed</li>
           <li>Joint angles, estimated from your pose</li>
-          <li>The weight on the bar, only if you typed it in here and did not take it from Hevy</li>
+          <li>The weight on the bar, only if you typed it in here. Of a set you linked to Hevy it learns that the set is in your log, not the weight.</li>
           <li>The explanations with their evidence for and against, and what limits the reading</li>
         </ul>
       </Group>
 
       {r.asks_training && (
         <Group title={blocked ? "Not shared with this app" : "Only if you tick this"}>
-          <Checkbox checked={training} onChange={setTraining} disabled={!!blocked}>
+          <Checkbox checked={training} onChange={setTraining} disabled={!!blocked} describedBy="training">
             <strong>Also share my training from Hevy</strong>
-            <span className="muted small">The weights you lifted, strength estimates and trends, your routines, your tests and their results, your meet plan, and the sets you call before you lift. It can then also suggest edits to your routines and say how likely you are to make those sets.</span>
-            {blocked && <span className="small">{blocked}</span>}
+            <span className={blocked ? "small" : "muted small"}>{blocked ?? "It can then also suggest edits to your routines, and say how likely you are to make a set you call."}</span>
           </Checkbox>
+          <ul className="bullets" id="training">
+            <li>Your lifting: the weights, your Hevy exercise list, strength estimates and trends</li>
+            <li>Your plans: routines, tests and their results, your meet plan, and the sets you call before you lift</li>
+            <li>Your settings: kg or lb, and when Hevy was last read</li>
+            <li>Your other AI apps: their names, what they suggested and the titles of their notes</li>
+          </ul>
         </Group>
       )}
 

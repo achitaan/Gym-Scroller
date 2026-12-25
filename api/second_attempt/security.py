@@ -11,6 +11,7 @@ import time
 import traceback
 from collections import deque
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from datetime import timedelta
 from weakref import WeakValueDictionary
 
@@ -35,17 +36,23 @@ AI_REQUEST_LIFETIME = timedelta(minutes=10)
 STATE_LIFETIME_S = 600              # Hevy's authorization code also expires after 10 minutes
 
 ANALYSES_PATH, UPLOAD_PATH = "/api/analyses", "/api/analyses/upload"
+SMALL_BODY_LIMIT = 64_000               # what anybody may send. More takes a signed-in user and a place in a Room
 JSON_BODY_LIMIT = 1_000_000
-# 7200 frames is the contract's maximum; about 5 kB of JSON per frame with both pose arrays.
-TRACKED_SET_LIMIT = 40_000_000
+# The longest clip the app reads is 3 minutes: about 12 poses a second of 5 kB each, and 30 bar positions of 0.1 kB.
+TRACKED_SET_LIMIT = 16_000_000
 MULTIPART_OVERHEAD = 1_000_000
 AI_BODY_LIMITS = {"/authorize": 64_000, "/token": 64_000, "/register": 64_000, "/revoke": 64_000, "/mcp": 256_000}
-# How long a body may take: this much, plus the time it needs at a speed that every usable phone connection reaches.
-# So a tracked set of 40 MB gets over an hour, and a request that only pretends to send something half a minute.
-BODY_GRACE_S, BODY_MIN_SPEED, BODY_PAUSE_S = 30, 10_000, 60
+# A body may fall behind this speed by so many seconds. A slow phone sends 50 kB a second, so its 3 MB get through in a
+# minute, with pauses. One that trickles is cut off after 20 seconds, however much came before.
+BODY_PATIENCE_S, BODY_MIN_SPEED = 20, 20_000
+SILENT_S = 3                            # after this, a new upload of the same user replaces the one that went silent
+LARGE_BODIES_AT_ONCE = 50_000_000       # bytes: 20 people who send 2.5 MB each
+READ_AT_ONCE, TURN_S = 2, 10            # reading a set takes twenty times its size in memory, for about half a second
+VIDEOS_AT_ONCE = 2                      # these wait on the disk, and one is tracked at a time
 
 # Claude and ChatGPT may open the sign-in in a popup. The stricter policy would cut the popup's tie to their page.
 POPUP_PATHS = {"/authorize", "/connect-ai", "/api/auth/hevy/start", "/api/auth/hevy/callback"}
+TOO_LARGE = "This upload is too large."
 KNOWN_REGISTER = "/register for Claude and ChatGPT"      # the name of their own limit
 AI_PATHS = {"/authorize", "/token", "/register", "/revoke", "/mcp"}         # answers with tokens or user data
 
@@ -160,6 +167,15 @@ def client_address(request: HTTPConnection, trusted_proxies: int) -> str:
     return str(parsed)
 
 
+def network_of(address: str) -> str:
+    """Of what client_address returned: the block that one customer usually gets, IPv4 /24 or IPv6 /48."""
+    try:
+        block = ipaddress.ip_network(address, strict=False)
+    except ValueError:
+        return address
+    return str(block.supernet(new_prefix=48 if block.version == 6 else 24))
+
+
 class Quota:
     """Sliding window per key. In memory: it slows abuse down, it is not an account limit."""
     MAX_KEYS = 10_000
@@ -190,6 +206,66 @@ class UserSlots:
 
     def __call__(self, user_id: str) -> asyncio.Semaphore:
         return self._slots.setdefault(user_id, asyncio.Semaphore(self._per_user))
+
+
+class Upload:
+    """A large body on its way in. It counts until it has been answered, because it stays in memory until then."""
+
+    def __init__(self, room: Room, user_id: str, size: int, is_demo: bool):
+        self._room, self._user_id, self.size, self.is_demo = room, user_id, size, is_demo
+        self.waiting: asyncio.Timeout | None = None     # while the next part of the body is awaited
+        self.heard = time.monotonic()
+        self._has_turn = False
+
+    @property
+    def is_silent(self) -> bool:
+        return self.waiting is not None and time.monotonic() - self.heard > SILENT_S
+
+    def give_up(self) -> None:
+        if self.waiting:
+            self.waiting.reschedule(-1)
+
+    async def turn(self) -> None:
+        """Waits until few others are being read. Not for ever, because a turn could be held by one that is stuck."""
+        with suppress(TimeoutError):
+            async with asyncio.timeout(TURN_S):
+                self._has_turn = await self._room.turns.acquire()
+
+    def leave(self) -> None:
+        if self._has_turn:
+            self._room.turns.release()
+        self._has_turn = False
+        self._room.remove(self._user_id, self)
+
+
+class Room:
+    """Large bodies take memory before anything can be checked, so each user sends one at a time and all together no
+    more than fits. Whoever finds no place hears it at once and tries again: nothing was lost, the page keeps the set.
+    Anybody can open demo accounts, so those get half of the room and cannot shut out the others."""
+
+    def __init__(self, capacity: int):
+        self.capacity, self.turns = capacity, asyncio.Semaphore(READ_AT_ONCE)
+        self._inside: dict[str, Upload] = {}
+
+    def __len__(self) -> int:
+        return len(self._inside)
+
+    def enter(self, user_id: str, size: int, is_demo: bool) -> Upload:
+        mine = self._inside.get(user_id)
+        if mine and not mine.is_silent:
+            raise AppError(429, "still_sending", "You are already sending something. Try again when it has arrived.")
+        others = [u for u in self._inside.values() if u is not mine]
+        if (sum(u.size for u in others) + size > self.capacity
+                or is_demo and sum(u.size for u in others if u.is_demo) + size > self.capacity // 2):
+            raise AppError(503, "busy", "Many people are sending something right now. Try again in a few seconds.")
+        if mine:            # a phone that changed networks: its old connection is dead, but nobody told us
+            mine.give_up()
+        self._inside[user_id] = Upload(self, user_id, size, is_demo)
+        return self._inside[user_id]
+
+    def remove(self, user_id: str, upload: Upload) -> None:
+        if self._inside.get(user_id) is upload:
+            del self._inside[user_id]
 
 
 class SecurityHeaders:
@@ -262,43 +338,67 @@ def _where(error: BaseException | None) -> str:
 
 
 class BodyLimit:
-    """How large a body may be and how long it may take. `admit` runs before a large one is read: without it anyone
-    could make us receive and parse one."""
+    """How large a body may be and how long it may take. `admit` runs before a large one is read, and says who sends it:
+    without it anyone could fill the memory."""
 
-    def __init__(self, app: ASGIApp, max_upload_mb: int, admit: Callable[[Request], Awaitable[None]]):
+    def __init__(self, app: ASGIApp, max_upload_mb: int, admit: Callable[[Request, int], Awaitable[Upload]]):
         self.app, self.admit = app, admit
-        self.limits = {ANALYSES_PATH: TRACKED_SET_LIMIT,
-                       UPLOAD_PATH: max_upload_mb * 1_000_000 + MULTIPART_OVERHEAD}
+        self.large = {ANALYSES_PATH: TRACKED_SET_LIMIT,
+                      UPLOAD_PATH: max_upload_mb * 1_000_000 + MULTIPART_OVERHEAD}
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        limit = AI_BODY_LIMITS.get(scope["path"], JSON_BODY_LIMIT)
-        if scope["method"] == "POST" and scope["path"] in self.limits:
-            try:
-                await self.admit(Request(scope))
-            except AppError as error:
-                refusal = ApiError(code=error.code, message=error.message)
-                return await JSONResponse(refusal.model_dump(), error.status)(scope, receive, send)
-            limit = self.limits[scope["path"]]
-        declared = Headers(scope=scope).get("content-length", "0")
-        received, begun, complete = 0, None, False
+        path, length = scope["path"], Headers(scope=scope).get("content-length", "")
+        declared = int(length) if length.isdecimal() else None
+        is_large = scope["method"] == "POST" and path in self.large
+        limit = self.large[path] if is_large else AI_BODY_LIMITS.get(path, JSON_BODY_LIMIT)
+        upload = None
+        try:
+            if (declared or 0) > limit:
+                raise AppError(413, "http_413", TOO_LARGE)
+            if is_large or path not in AI_BODY_LIMITS and (declared or 0) > SMALL_BODY_LIMIT:
+                upload = await self.admit(Request(scope), limit if declared is None else declared)
+            elif path not in AI_BODY_LIMITS:        # the length is not given, or small, and then it has to be true
+                limit = SMALL_BODY_LIMIT
+        except AppError as error:
+            refusal = ApiError(code=error.code, message=error.message).model_dump()
+            again = {"Retry-After": "5"} if error.status in (429, 503) else None
+            return await JSONResponse(refusal, error.status, again)(scope, receive, send)
+        received, patience, complete = 0, float(BODY_PATIENCE_S), False
 
         async def limited() -> Message:
-            nonlocal received, begun, complete
+            nonlocal received, patience, complete
             if complete:            # the app now waits for the client to hang up, which may take as long as it likes
                 return await receive()
-            begun = begun or time.monotonic()
-            left = begun + BODY_GRACE_S + received / BODY_MIN_SPEED - time.monotonic()
+            begun = time.monotonic()
             try:
-                async with asyncio.timeout(min(left, BODY_PAUSE_S)):
+                async with asyncio.timeout(patience) as waiting:
+                    if upload:
+                        upload.waiting = waiting
                     message = await receive()
             except TimeoutError:
                 raise HTTPException(408, "This took too long to arrive. Try again.", {"Connection": "close"}) from None
-            received += len(message.get("body", b""))
+            finally:
+                if upload:
+                    upload.heard, upload.waiting = time.monotonic(), None
+            now, size = time.monotonic(), len(message.get("body", b""))
+            patience = min(BODY_PATIENCE_S, patience - (now - begun) + size / BODY_MIN_SPEED)
+            received += size
             complete = not message.get("more_body", False)
-            if received > limit or (declared.isdigit() and int(declared) > limit):
-                raise HTTPException(413, "This upload is too large.")
+            if received > limit:
+                raise HTTPException(413, TOO_LARGE)
+            if complete and upload and is_large:
+                await upload.turn()
             return message
 
-        await self.app(scope, limited, send)
+        async def answering(message: Message) -> None:
+            if upload and message["type"] == "http.response.start":     # who reads slowly keeps nobody waiting
+                upload.leave()
+            await send(message)
+
+        try:
+            await self.app(scope, limited, answering)
+        finally:
+            if upload:
+                upload.leave()

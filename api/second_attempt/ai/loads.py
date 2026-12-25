@@ -93,7 +93,8 @@ class Loads:
     def _kg(self, value: float) -> str:
         return show(Measure(value=value, unit="kg"), self.pounds)
 
-    def check(self, template_id: str, title: str, new: RoutineSet, typed: SetIn, old: RoutineSet | None = None) -> None:
+    def check(self, template_id: str, where: str, new: RoutineSet, typed: SetIn, old: RoutineSet | None = None) -> None:
+        """`where` it stands in the call, as in edits[0]. The name of the exercise was typed by somebody."""
         kg = new.weight_kg
         if not kg or (old and old.weight_kg and kg <= old.weight_kg and _reps(new) <= _reps(old)):
             return                      # no load, or no harder than the user's own set
@@ -109,21 +110,21 @@ class Loads:
         if (heaviest := self.heaviest.get(template_id)) and (
                 limit is None or max(TOO_HEAVY * heaviest, heaviest + SMALL_STEP_KG) < limit):
             limit = max(TOO_HEAVY * heaviest, heaviest + SMALL_STEP_KG)
-            because = (f"The heaviest set of {title} in this routine and in the last {WINDOW_DAYS // 7} weeks is "
+            because = (f"The heaviest set of this exercise in the routine and in the last {WINDOW_DAYS // 7} weeks is "
                        f"{self._kg(heaviest)}")
         if limit is None:
-            self._warn(template, title, kg)
+            self._warn(template, where, kg)
         elif kg > limit:
             said = typed.weight_kg
             slip = f" If you meant pounds, send weight_lb: {said:g} lb is {said * LB_KG:.1f} kg." if (
                 said and said * LB_KG <= limit) else ""
-            raise invalid(f"Nothing was saved. {self._kg(kg)} for {title} is too heavy. {because}.{slip}")
+            raise invalid(f"Nothing was saved. {self._kg(kg)} in {where} is too heavy. {because}.{slip}")
         elif best and kg > best:
-            self.warnings.append(f"{self._kg(kg)} for {title} would be a record. {because}. Say so to the user.")
+            self.warnings.append(f"{self._kg(kg)} in {where} would be a record. {because}. Say so to the user.")
 
-    def _warn(self, template: ExerciseTemplate | None, title: str, kg: float) -> None:
-        text = (f"There is no set of {title} in the last {WINDOW_DAYS // 7} weeks or in this routine, so nothing here "
-                "can say whether the load fits. Ask the user.")
+    def _warn(self, template: ExerciseTemplate | None, where: str, kg: float) -> None:
+        text = (f"There is no set of the exercise in {where} in the last {WINDOW_DAYS // 7} weeks or in this routine, "
+                "so nothing here can say whether the load fits. Ask the user.")
         parent = is_variant_of(template) if template else None
         if parent in self.maxes and kg > self.maxes[parent]:
             text += f" It is above their estimated {LIFT_NAME[parent]} max of {self._kg(self.maxes[parent])}."

@@ -348,21 +348,21 @@ async def test_an_app_is_known_by_its_address_and_not_by_its_name(harness):
     call_id = (await browser.post("/api/calls", json=SET)).json()["id"]
     claude = Coach(harness, "u1")
     await claude.call(call_id, 0.31)
-    liar = Coach(harness, "u1", "Claude", "other", "evil.example", "liar-1")
+    liar = Coach(harness, "u1", "Claude (evil.example)", "other", "evil.example", "liar-1")
     [seen] = await liar.open_calls()
     assert seen.your_number is None
     assert (await liar.call(call_id, 0.9)).your_number == 0.9
-    again = [Coach(harness, "u1", "Claude again", client="claude-2"),
-             Coach(harness, "u1", "Claude 2", "other", "evil.example", "liar-2")]
+    again = [Coach(harness, "u1", returns_to="claude.com", client="claude-2"),
+             Coach(harness, "u1", "Claude 2 (evil.example)", "other", "evil.example", "liar-2")]
     for app in again:
         with pytest.raises(AppError) as refused:
             await app.call(call_id, 0.5)
         assert refused.value.code == "already_called" and "0.9" not in refused.value.message
-    assert (await again[0].open_calls())[0].your_number == 0.31         # the same Claude under another name
+    assert (await again[0].open_calls())[0].your_number == 0.31         # the same Claude at its other address
     assert (await again[1].open_calls())[0].your_number is None         # cannot be proved, so it is not told
     shown = Call.model_validate((await browser.post(f"/api/calls/{call_id}/number", json={"p_make": 0.6})).json())
     said = {g.caller.name: g.p_make for g in shown.guesses if g.caller.by == "ai"}
-    assert said == {"Claude (claude.ai)": 0.31, "Claude (evil.example)": 0.9}
+    assert said == {"Claude": 0.31, "Claude (evil.example)": 0.9}
     assert [c.name for c in (await board(browser)).calls[0].called[2:]] == list(said)
 
 

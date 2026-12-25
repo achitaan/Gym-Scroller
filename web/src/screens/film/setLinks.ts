@@ -13,6 +13,18 @@ export interface SetLink {
   reps: number | null;
 }
 
+/** What stands in the weight field. `from` is the key of the logged set it was taken from, null when the lifter typed it. */
+export interface BarWeight { kg: number | null; from: string | null }
+
+/** A logged set brings its weight. One without a weight, or none at all, leaves the field as it was. */
+export const weightFrom = (link: SetLink | undefined, now: BarWeight): BarWeight => (link?.weightKg == null ? now : { kg: link.weightKg, from: link.key });
+
+/**
+ * A weight from the log counts only while its set is chosen. Without the set it would pass for one the lifter typed, and
+ * apps that may not see the log are shown those.
+ */
+export const weightOn = (w: BarWeight, link: SetLink | undefined) => (w.from === null || w.from === link?.key ? w.kg : null);
+
 /** Working sets of one lift, newest workout first, that a clip can be attached to. */
 export function setLinks(workouts: Workout[], templates: ExerciseTemplate[], lift: Lift, limit = 40): SetLink[] {
   const ids = new Set(templates.filter((t) => t.lift === lift).map((t) => t.id));

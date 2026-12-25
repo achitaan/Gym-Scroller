@@ -7,6 +7,7 @@ import { ago } from "@/ui/dates";
 import { useSession } from "@/ui/session";
 import { LIFT_NAME, plural } from "@/ui/words";
 import { AskButtons, useCopy } from "./coach/Ask";
+import { appLabel, testQuestion, theApp } from "./coach/appName";
 import { claudeConnectUrl, markNotesSeen, newestFirst, questionsFor, suggestedEdits, suggestedTests } from "./coach/prompts";
 import { Note, useKeepFocus } from "./coach/Note";
 import { Suggested } from "./coach/Words";
@@ -89,9 +90,9 @@ function SuggestedTest({ e }: { e: Experiment }) {
   });
   return (
     <article className="suggested">
-      <h3>{e.question}</h3>
+      <h3>{testQuestion(e)}</h3>
       <Suggested by={e.suggested_by!} reason={e.suggested_reason} />
-      <p className="muted small">{LIFT_NAME[e.lift]}. {plural(e.sessions_per_arm, "session")} with the change. {e.takes} The change: {e.intervention.label}.</p>
+      <p className="muted small">{LIFT_NAME[e.lift]}. {plural(e.sessions_per_arm, "session")} with the change. {e.takes}</p>
       <div className="decide">
         <ButtonLink href={`/tests/${encodeURIComponent(e.id)}`}>Look at the test</ButtonLink>
         <Button variant="secondary" busy={dismiss.busy} onClick={() => void dismiss.run()}>Dismiss</Button>
@@ -192,7 +193,7 @@ function Connections({ items }: { items: AiConnection[] }) {
     await api.disconnectAi(c.id);
     setLeaving(null);
     invalidate("ai");
-    toast(`${c.app_name} is disconnected.`);
+    toast(`${theApp(c.app_name, c.kind, true)} is disconnected.`);
   });
   return (
     <section>
@@ -200,14 +201,14 @@ function Connections({ items }: { items: AiConnection[] }) {
       <ul className="connections">
         {items.map((c) => (
           <li key={c.id}>
-            <h3>{c.app_name}</h3>
+            <h3>{appLabel(c.app_name, c.kind)}</h3>
             <p className="muted small">{c.shares_training ? "Sees your filmed sets and your training from Hevy." : "Sees your filmed sets only."}</p>
             <p className="quiet">{LOCAL.test(c.returns_to) ? "On your computer" : c.returns_to}. {c.last_used_at ? `Last used ${ago(c.last_used_at)}` : "Not used yet"}.</p>
-            <Button size="sm" variant="secondary" onClick={() => setLeaving(c)}>Disconnect<span className="visually-hidden"> {c.app_name}</span></Button>
+            <Button size="sm" variant="secondary" onClick={() => setLeaving(c)}>Disconnect<span className="visually-hidden"> {appLabel(c.app_name, c.kind)}</span></Button>
           </li>
         ))}
       </ul>
-      <Sheet open={!!leaving} onClose={() => setLeaving(null)} title={`Disconnect ${leaving?.app_name}?`}>
+      <Sheet open={!!leaving} onClose={() => setLeaving(null)} title={leaving ? `Disconnect ${appLabel(leaving.app_name, leaving.kind)}?` : ""}>
         <div className="stack">
           <p>It can no longer read anything here, starting now. Its notes and suggestions stay until you delete them.</p>
           <p className="muted">What it already read is in your chats there. Delete those chats to remove it.</p>

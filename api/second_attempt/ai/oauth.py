@@ -13,6 +13,7 @@ import unicodedata
 import uuid
 from collections.abc import Mapping
 from contextlib import AbstractAsyncContextManager, nullcontext, suppress
+from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qsl, urlsplit
@@ -60,8 +61,9 @@ from ..security import (
     TokenVault,
     client_address,
     cookie_name,
+    network_of,
 )
-from ..storage import forget_unused_clients
+from ..storage import room_for_client
 from ..storage.models import AiClientRow, AiConnectionRow, AiRequestRow, AiTokenRow, User
 
 if TYPE_CHECKING:       # routes import this file
@@ -70,9 +72,10 @@ if TYPE_CHECKING:       # routes import this file
 log = logging.getLogger(__name__)
 FILM, TRAINING = "film", "training"
 SCOPES = [FILM, TRAINING]
-# The addresses both document for apps they host. Others on their hosts could be a page that passes the code on.
+# Where the apps they host take the code. Any other address on their hosts could be a page that passes it on. Claude
+# documents claude.ai. The one on claude.com is here because others register both and the host is Anthropic's.
 CALLBACKS: dict[AiKind, re.Pattern[str]] = {
-    "claude": re.compile(r"https://claude\.ai/api/mcp/auth_callback"),
+    "claude": re.compile(r"https://claude\.(ai|com)/api/mcp/auth_callback"),
     "chatgpt": re.compile(
         r"https://chatgpt\.com/(connector_platform_oauth_redirect|connector/oauth/[A-Za-z0-9_-]{1,200})")}
 VENDOR_HOSTS = ("claude.ai", "claude.com", "chatgpt.com", "openai.com")
@@ -85,9 +88,15 @@ RETRY = timedelta(seconds=60)           # an app that lost the answer to a refre
 MAX_RETRIES, MAX_SPENT = 5, 200         # spent refresh tokens are kept to notice when one comes back
 SEEN_EVERY = timedelta(minutes=1)
 MAX_CONNECTIONS = 10
+NAMES: dict[AiKind, str] = {"claude": "Claude", "chatgpt": "ChatGPT"}
 MAX_REDIRECT_URIS, MAX_URIS_LENGTH, MAX_HOST_LENGTH, MAX_NAME_LENGTH, MAX_STATE_LENGTH = 10, 2000, 253, 80, 2000
+# Letters and signs that show nothing: Hangul fillers, the empty Braille cell, joiners, variation selectors.
+BLANK = re.compile("[\u115f\u1160\u3164\uffa0\u17b4\u17b5\u2800\ufffc\u034f\u180b-\u180f\ufe00-\ufe0f"
+                   "\U0001d159\U000e0100-\U000e01ef]")
+ALIKE = ("LATIN", "CYRILLIC", "GREEK", "ARMENIAN", "CHEROKEE", "COPTIC")        # alphabets with letters that look alike
 CLIENT_ID = re.compile(r"[0-9a-f-]{36}")
 S256_CHALLENGE = re.compile(r"[A-Za-z0-9_-]{43}")
+_network: ContextVar[str] = ContextVar("network", default="")       # where the app that registers right now comes from
 
 
 def issuer(settings: Settings) -> str:
@@ -158,9 +167,27 @@ def _uri_problem(uri: AnyUrl) -> str | None:
 
 
 def _clean_name(name: str | None) -> str:
-    """Control and direction characters could make the consent page say something else than it does."""
-    visible = "".join(" " if c.isspace() else c for c in name or "" if c.isspace() or unicodedata.category(c)[0] != "C")
-    return " ".join(visible.split())[:MAX_NAME_LENGTH].strip() or "Unnamed app"
+    """What the user can see and read as it is meant. Control and direction characters, letters that look empty and
+    heaps of accents could make our pages say something else, and a word of two alphabets only looks like another."""
+    seen, marks = "", 0
+    for c in BLANK.sub("", unicodedata.normalize("NFKC", (name or "")[:1000])):
+        kind = unicodedata.category(c)[0]
+        marks = marks + 1 if kind == "M" else 0
+        if c.isspace() or kind != "C" and marks <= 2:
+            seen += " " if c.isspace() else c
+    words = seen.split()
+    mixed = any(len({unicodedata.name(c, "").split(" ")[0] for c in word}.intersection(ALIKE)) > 1 for word in words)
+    clean = " ".join(words)[:MAX_NAME_LENGTH].strip()
+    return clean if any(map(str.isalnum, clean)) and not mixed else "Unnamed app"
+
+
+def _known_as(name: str, kind: AiKind, host: str) -> str:
+    """What the app is called wherever it is not on its own consent page. The name is its own claim, so it never stands
+    alone: with its address, "Second Attempt" or "Claude" from elsewhere cannot pass for us or for the real one."""
+    if kind != "other":
+        return NAMES[kind]
+    where = "this computer" if host in LOOPBACK else host if len(host) <= 100 else f"...{host[-100:]}"
+    return f"{name} ({where})"
 
 
 # ---------- provider ----------
@@ -196,11 +223,13 @@ class Provider(OAuthAuthorizationServerProvider[AuthorizationCode, RefreshToken,
             token_endpoint_auth_method=client_info.token_endpoint_auth_method)
         for name in type(client_info).model_fields:
             setattr(client_info, name, getattr(kept, name))
+        now, network = datetime.now(UTC), self._signer.ai_hash("network", _network.get())
         async with self._sessions() as db:
+            if not await room_for_client(db, network, now):
+                raise RegistrationError("invalid_client_metadata", "Too many apps were registered from this network. "
+                                                                   "Try again in ten minutes.")
             db.add(AiClientRow(id=kept.client_id, doc=self._vault.seal(kept.model_dump_json(exclude_none=True)),
-                               created_at=datetime.now(UTC)))
-            await db.flush()
-            await forget_unused_clients(db)
+                               network=network, created_at=now))
             await db.commit()
 
     async def authorize(self, client: OAuthClientInformationFull, params: AuthorizationParams) -> str:
@@ -217,7 +246,8 @@ class Provider(OAuthAuthorizationServerProvider[AuthorizationCode, RefreshToken,
             db.add(AiRequestRow(
                 id_hash=self._signer.ai_hash("request", request_id), client_id=client.client_id,
                 expires_at=datetime.now(UTC) + AI_REQUEST_LIFETIME, doc={
-                    "app_name": client.client_name, "state": params.state, "code_challenge": params.code_challenge,
+                    "app_name": _clean_name(client.client_name), "state": params.state,
+                    "code_challenge": params.code_challenge,
                     "scopes": [scope for scope in SCOPES if scope in asked],
                     "redirect_uri": str(params.redirect_uri),
                     "redirect_uri_provided_explicitly": params.redirect_uri_provided_explicitly}))
@@ -416,15 +446,17 @@ async def approve(ctx: Context, row: AiRequestRow, share_training: bool) -> str:
     if (await db.scalar(select(func.count()).select_from(AiConnectionRow).where(mine)) or 0) >= MAX_CONNECTIONS:
         raise AppError(409, "too_many_ai_apps", f"You have connected {MAX_CONNECTIONS} AI apps, which is the most we "
                                                 "allow. Disconnect one, then try again.")
-    training = share_training and TRAINING in doc["scopes"]
+    training, host = share_training and TRAINING in doc["scopes"], _host(row)
     connection = AiConnectionRow(
-        id=str(uuid.uuid4()), user_id=ctx.user.id, client_id=row.client_id, app_name=doc["app_name"], kind=kind,
-        returns_to=_host(row), shares_training=training, created_at=datetime.now(UTC))
+        id=str(uuid.uuid4()), user_id=ctx.user.id, client_id=row.client_id, kind=kind, returns_to=host,
+        app_name=_known_as(doc["app_name"], kind, host), shares_training=training, created_at=datetime.now(UTC))
     db.add(connection)
     try:
         await db.flush()
     except IntegrityError:          # its registration was removed at this moment, or another connection of it got in
         raise request_gone() from None
+    # Where it came from mattered only to keep strangers in check. Now it would tell where the user was.
+    await db.execute(update(AiClientRow).where(AiClientRow.id == row.client_id).values(network=""))
     code = _issue(db, ctx.services.signer, connection, "code", CODE_LIFETIME, {
         "scopes": SCOPES if training else [FILM],
         **{key: doc[key] for key in ("code_challenge", "redirect_uri", "redirect_uri_provided_explicitly")}})
@@ -482,6 +514,7 @@ class FrontDoor:
         if path == "/authorize":
             return await (await self._authorize(scope, receive, address))(scope, receive, send)
         name = path
+        _network.set(network_of(address))
         with suppress(ClientDisconnect):
             if path == "/register" and scope["method"] == "POST":
                 body, receive = await _read_body(scope, receive)

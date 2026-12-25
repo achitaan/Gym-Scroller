@@ -69,13 +69,15 @@ async def current_routine(routine_id: str, ctx: Context) -> Routine:
 
 
 async def propose(before: Routine, changes: list[RoutineChange], reason: str, ctx: Context,
-                  experiment_id: str | None = None, suggested_by: str | None = None) -> RoutineProposal:
+                  experiment_id: str | None = None, suggested_by: str | None = None,
+                  connection_id: str | None = None) -> RoutineProposal:
     """Stores the edit for the user to decide on. Nothing is written to Hevy. Needs the user's write lock."""
     changes = await _with_known_titles(ctx, changes)
     proposal = RoutineProposal(
         id=str(uuid.uuid4()), routine_id=before.id, routine_title=before.title, before=before,
         after=_edit(before, changes), changes=changes, reason=reason, status="pending", is_demo=ctx.user.is_demo,
-        created_at=datetime.now(UTC), experiment_id=experiment_id, suggested_by=suggested_by)
+        created_at=datetime.now(UTC), experiment_id=experiment_id, suggested_by=suggested_by,
+        connection_id=connection_id)
     await room_for_edit(ctx.repo)
     await ctx.repo.save_proposal(proposal)
     await ctx.db.commit()

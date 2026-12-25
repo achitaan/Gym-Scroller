@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -11,7 +11,16 @@ from mcp.server.auth.middleware.auth_context import get_access_token
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
-from ..contracts import Experiment, FailurePattern, Lift, LiftProgress, SetAnalysis, UnitSystem
+from ..contracts import (
+    CoachNote,
+    Experiment,
+    FailurePattern,
+    Lift,
+    LiftProgress,
+    RoutineProposal,
+    SetAnalysis,
+    UnitSystem,
+)
 from ..errors import AppError, NotSignedIn
 from ..intelligence.progress import lift_progress
 from ..routes.deps import Context, Services
@@ -67,10 +76,27 @@ class Call:
             return None
         return "In the training log, which is not shared with you."
 
+    def own(self, item: CoachNote | Experiment | RoutineProposal) -> bool:
+        """By the connection it came through. Any app can call itself "Claude"."""
+        return bool(item.connection_id) and item.connection_id == self.connection_id
+
     def own_film_test(self, e: Experiment) -> bool:
         """A test this app may read about without the log: it named it itself, and the camera alone measures it."""
-        return (e.suggested_by == self.app_name and e.metric != "e1rm" and not e.changes
+        return (self.own(e) and e.metric != "e1rm" and not e.changes
                 and e.pattern is not FailurePattern.load_jump)
+
+    def need_room(self, items: Sequence[CoachNote | Experiment | RoutineProposal], each: int, total: int, what: str,
+                  then: str = "decide on them") -> None:
+        """Counted per connection, so that one app cannot take the places of the others. The total only guards the
+        page and the database. Its refusal names no number: how much other apps left is not this one's business."""
+        if (mine := sum(map(self.own, items))) >= each:
+            why = f"{mine} {what} by you are already there, which is the most one app can have"
+        elif len(items) >= total:
+            why = f"There is no room for more {what}"
+        else:
+            return
+        raise AppError(409, "too_many", f"Nothing was saved. {why}. The user can {then} on the Coach page: "
+                                        f"{self.coach_page}")
 
     async def progress(self, lift: Lift) -> LiftProgress:
         workouts, templates = await self.repo.workouts(), await self.repo.templates()

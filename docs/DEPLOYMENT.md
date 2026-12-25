@@ -55,6 +55,8 @@ Set `WITH_VISION=1` in the same way to include the server tracker (about 250 MB 
 `POST /api/analyses/upload`, which is 501 without it.
 
 Database migrations run at every start. The app listens on port 8000 over plain http, so put a proxy with a certificate in front.
+Compose opens that port to this machine only. If others could reach it, their traffic would not be encrypted, and they could make up
+the address that the limits per address count by. A proxy on another machine needs a private network and its own line under `ports`.
 
 Without compose, deploy the `Dockerfile` to any container host with a managed PostgreSQL. Set the variables above and
 `SA_DATABASE_URL`; a `postgres://` address from the host works as it is.

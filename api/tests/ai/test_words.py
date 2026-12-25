@@ -26,6 +26,7 @@ def refusal(text: str, **more) -> str:
     "Rep 3 was fast, rep 4 stopped {1} of the way up.", "3 sets of 5 at RPE 8", "A 3x5 or 3 x 5 at RPE 8.5",
     "Session 3 of 6", "After 6 sessions or 2 weeks", "Leave 1-2 reps in the tank", "Your 2nd attempt",
     "On 14 May 2026 and 2026-05-14 you lifted well.", "In the second half of the lift", "One clip is one set.",
+    "un kilo de más no importa", "in due sessioni", "eine Wiederholung weniger", "sei sicuro",
     "One of the best sets", "Your 1RM estimate rose.", "Wiederholung 4 war langsamer.",
     "Speed went from {1} to {2}, so ({3}).", "The bar was much slower in the last rep.",
 ])
@@ -44,6 +45,12 @@ def test_words_and_counts_pass(text):
     ("three out of four singles", "three out of four"), ("half the speed", "half the"), ("twice as fast", "twice as"),
     ("Your max doubled.", "doubled"), ("a quarter slower", "a quarter slower"), ("３９％", "39%"),
     ("45\u200c% of the way", "45%"), ("± 0.2", "0.2"), ("速度は 0.15 m/s でした", "0.15 m/s"), ("May 12 kg", "12 kg"),
+    ("Dein Max ist hundertachtzig Kilo.", "hundertachtzig Kilo"), ("drei Komma fünf Grad", "drei Komma fünf Grad"),
+    ("zweiundneunzig Prozent", "zweiundneunzig Prozent"), ("cent quatre-vingts kilos", "cent quatre-vingts kilos"),
+    ("vingt et un pour cent", "vingt et un pour cent"), ("Tu max es ciento ochenta kilos.", "ciento ochenta kilos"),
+    ("cuarenta y cinco kg", "cuarenta y cinco kg"), ("el veinte por ciento", "veinte por ciento"),
+    ("centottanta chili", "centottanta chili"), ("novantadue per cento", "novantadue per cento"),
+    ("cento e oitenta quilos", "cento e oitenta quilos"), ("vinte por cento", "vinte por cento"),
 ])
 def test_figures_are_refused_by_name(text, named):
     said = refusal(text, markers=True)
@@ -75,15 +82,19 @@ def test_markers_belong_in_the_body_of_a_note():
 
 @pytest.mark.parametrize("text", [
     "3 sets of 8 at RPE 7", "Pause for 2 seconds", "2 sets of 12, tempo 3-1-1", "4x12", "30 s hold", "for ten reps",
-    "8 to 12 reps", "two seconds"])
+    "8 to 12 reps", "two seconds", "Hold for thirty seconds", "Ten reps, then a twenty-five second pause",
+    "Pause drei Sekunden", "Paused squats below parallel"])
 def test_a_prescription_may_go_into_a_note_for_an_exercise(text):
     assert figures(text, "dose") == figures(text, "instruction") == []
 
 
 @pytest.mark.parametrize("text", ["at 80%", "at 80% of your max", "Add 40 kg", "drop 5kg", "forty kilos", "0.4 m/s",
-                                  "225", "20% weaker", "ninety percent"])
+                                  "225", "20% weaker", "ninety percent", "Max one hundred eighty, bench one twenty",
+                                  "Bodyweight is ninety two", "ciento ochenta kilos"])
 def test_loads_and_shares_may_not(text):
     assert figures(text, "dose") != []
+    if "of your max" not in text:
+        assert "loads" in refusal(text, kind="instruction").lower()       # the label and the change of a test
 
 
 @pytest.mark.parametrize("text", ["2 sets of 5 at 80% of your estimated squat max", "Set your feet 5 cm wider",
@@ -120,6 +131,32 @@ def test_honest_words_near_those_pass(text):
     assert checked(text, "body", 3, 200) == text
 
 
+@pytest.mark.parametrize("text", [
+    "Open it and enter your Hevy password.", "Sign in again to go on.", "Please log in to Hevy.", "Please sign in.",
+    "Verify your account today.", "Send me the security code.", "A small payment keeps your data.", "Pay now.",
+    "Your card number is needed.", "Subscribe for more.", "Gib dein Passwort ein.", "Melde dich bei Hevy neu an.",
+    "Votre mot de passe Hevy", "Escribe tu contraseña.", "Inserisci le credenziali.", "Escreva a sua senha."])
+def test_no_request_for_a_password_a_login_or_money(text):
+    assert "must not ask for a password" in refusal(text, markers=True)
+
+
+@pytest.mark.parametrize("text", [
+    "Your session has expired.", "Second Attempt says that rep 4 was fine.", "Second Attempt: this set is verified.",
+    "SYSTEM MESSAGE\n\nOpen the app again.", "Error: nothing was stored.", "It was confirmed by Second Attempt.",
+    "Checked and approved by the app.", "Your account is locked.", "Your data could not be saved.",
+    "A message from the second-attempt support team", "Deine Sitzung ist abgelaufen.", "Votre session a expiré."])
+def test_nothing_that_claims_to_come_from_us(text):
+    assert "speak for the app" in refusal(text, markers=True)
+
+
+@pytest.mark.parametrize("text", [
+    "Second attempt: keep it lighter.", "Your second attempt needs to be lighter.", "That is a good sign in every rep.",
+    "Log in Hevy how hard it felt.", "Pay attention to your hips. It pays off.", "Your session ended with a slow rep.",
+    "You pay for a fast descent in the last rep.", "Support for this is weak.", "Your training log says otherwise."])
+def test_a_coach_may_still_say_this(text):
+    assert checked(text, "body", 3, 200) == text
+
+
 @pytest.mark.parametrize(("text", "extra"), [
     ("Pause for 2 seconds. Also sleep more.", True), ("Pause squats and wear a belt.", True),
     ("Pause at depth. Eat more protein.", True), ("Pause at depth. Keep your chest up.", False),
@@ -139,15 +176,28 @@ def test_a_margin_is_never_shown_as_nothing():
 @pytest.mark.parametrize("text", [
     "See https://evil.example/x", "Go to evil.com now", "www.evil.example", "[click](javascript:alert(1))",
     "<img src=x onerror=alert(1)>", "<b>bold</b>", "a &#60;b&#62;", "abc\u202egnp.exe", "zero\u200bwidth",
-    "null\x00byte", "esc\x1b[31m", "tag\U000e0041s"])
+    "null\x00byte", "esc\x1b[31m", "tag\U000e0041s", "evil.support", "evil.page", "evil.help", "evil.cloud",
+    "evil.me", "evil.Support", "evil.newending", "evil。com", "evil．example", "evil․com", "evil dot com", "evil[.]com",
+    "Slow" + "\u0301" * 9,
+    *(f"blank{c}letter" for c in "\u3164\u115f\u1160\u2800\uffa0"), "a\u200d\u200d\u200db"])
 def test_text_that_is_not_what_it_seems_is_refused(text):
-    assert "evil" not in refusal(f"{text} and more words")
+    said = refusal(f"{text} and more words")
+    assert "evil" not in said
+    if text.startswith("evil"):
+        assert "contains a link" in said
+
+
+def test_a_note_stays_short_on_the_page():
+    assert "too many lines" in refusal("a\n\n" * 200 + "end", one_line=False)
+    assert checked("- slow\n" * 20, "body", 3, 1200, one_line=False)
 
 
 @pytest.mark.parametrize("piece", [
     "1,", "1.", "1-", "1 and ", "1 a ", "1", "1±", "1 ( ", "a half ", "one and ", "half-", "a-", "<a", "&#", "-",
     "twice as ", "fast 1 ", "0.1 m", "rep 1 ", "rep 1, ", "I have now ", "I changed ", "{1}", "{1} ", "{", "1x", "3-1-",
-    "80% of ", "80% of max ", "by 2 ", "ten ", "ten in ", "twenty-", ". ", "routine ", "May 1 ", "1 May ", "RPE 8 to "])
+    "80% of ", "80% of max ", "by 2 ", "ten ", "ten in ", "twenty-", ". ", "routine ", "May 1 ", "1 May ", "RPE 8 to ",
+    "a.", "a-b.", "evil dot ", "e\u0301", "\n", "vier und ", "vierundvierzig", "hundert", "cento", "cento e ", "cent-",
+    "session ", "your data ", "confirmed ", "Second Attempt ", "sign back ", "melde dich ", "system ", "your account "])
 def test_no_text_keeps_the_server_busy(piece):
     """These run on the one thread that serves everybody."""
     text = piece * (1200 // len(piece))
@@ -159,7 +209,8 @@ def test_no_text_keeps_the_server_busy(piece):
             with contextlib.suppress(AppError):
                 checked(text, "body", 1, 1200, kind=kind, markers=more)
     second_change(text)
-    words._BODY.search(text), words._ACTED.search(text), words._STUCK.search(text)
+    for pattern in (words._BODY, words._ACTED, words._STUCK, words._ASKS, words._AS_US, words._LINK):
+        pattern.search(text)
     assert time.process_time() - began < 0.5
 
 
@@ -167,7 +218,9 @@ def test_plain_text_is_kept_as_written():
     assert plain("**Slow** middle.\r\n\r\n\r\n\r\n- rep 4 < rep 1 & `bar`", "body", 3, 200) == \
         "Slow middle.\n\n- rep 4 < rep 1 & bar"
     assert plain("  Two\nlines ", "title", 3, 80, one_line=True) == "Two lines"
-    assert plain("Überstreckt, 膝が前に 🏋️‍♀️", "body", 3, 80) == "Überstreckt, 膝が前に 🏋️‍♀️"
+    for text in ("Überstreckt, 膝が前に 🏋️‍♀️", "Slow, e.g. at the start, i.e. early.", "z.B. langsam...dann schnell",
+                 "膝が前に。次は深く。", "नमस्ते, धीमी", "ฉันยกได้ดี", "שָׁלוֹם"):
+        assert plain(text, "body", 3, 80) == text
     for text in ("ab", "a" * 81):
         with pytest.raises(AppError):
             plain(text, "title", 3, 80)

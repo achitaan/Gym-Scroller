@@ -105,7 +105,7 @@ async function withAi(page, patch = {}) {
   const ai = {
     server_url: "https://a-rather-long-hostname.example.com/mcp", reachable: true, training_kinds: ["claude"],
     connections: [{ id: "c", app_name: "Claude", kind: "claude", returns_to: "claude.ai", shares_training: true, created_at: now, last_used_at: now }],
-    notes: [{ id: "n", created_at: now, author: "Claude", author_kind: "claude", title: "The grind starts before the miss", body: "It stopped at {1}.\n\nHow deep: {2}.", evidence, lift: "squat", analysis_id: "demo-analysis" }],
+    notes: [{ id: "n", created_at: now, author: "An app with a rather long name of its own (connector.a-rather-long-hostname.example.com)", author_kind: "other", title: "The grind starts before the miss", body: "It stopped at {1}.\n\nHow deep: {2}.", evidence, lift: "squat", analysis_id: "demo-analysis" }],
     ...patch,
   };
   await page.route("**/api/ai", (r) => r.fulfill({ json: ai }));

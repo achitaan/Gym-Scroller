@@ -179,17 +179,14 @@ def names(*callers: Caller) -> list[str]:
 
 
 def test_apps_with_one_name_can_be_told_apart():
-    real, local = app_named("Claude", "claude:claude.ai", "claude.ai"), "localhost"
-    assert names(real) == ["Claude"]
-    assert names(real, app_named("claude", "client:1")) == ["Claude (claude.ai)", "claude (evil.example)"]
-    assert names(app_named("Claude", "client:1")) == ["Claude (evil.example)"]        # nobody we know
-    assert names(app_named("You", "claude:claude.ai", "claude.ai")) == ["You (claude.ai)"]
-    assert names(app_named("Code", "client:1", local), app_named("Code", "client:2", local)) == [
-        "Code (localhost), 1", "Code (localhost), 2"]
+    real, liar = app_named("Claude", "claude", "claude.ai"), app_named("Claude (evil.example)", "client:1")
+    assert names(real) == ["Claude"] and names(liar, real) == ["Claude (evil.example)", "Claude"]
+    one, two = (app_named(f"{name} (this computer)", f"client:{name}", "localhost") for name in ("Code", "code"))
+    assert names(one, real, two) == ["Code (this computer), 1", "Claude", "code (this computer), 2"]
 
 
 def test_an_app_is_followed_through_a_new_name():
-    old, new = app_named("Claude", "claude:claude.ai"), app_named("Claude AI", "claude:claude.ai")
+    old, new = app_named("Claude", "claude"), app_named("Claude AI", "claude")
     twin = app_named("Claude", "client:9")
     log = [seen(record(guesses=[guess(YOU, 0.8), guess(caller, 0.5)]).model_copy(update={"id": str(i)}),
                 after(5, logged(180, 3))) for i, caller in enumerate((new, new, old, old, old))]

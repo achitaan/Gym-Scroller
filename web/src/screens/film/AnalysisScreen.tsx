@@ -94,9 +94,10 @@ function Analysis({ analysis: a }: { analysis: SetAnalysis }) {
   const chosen = reps.find((r) => r.index === selected) ?? null;
   const span = useMemo(() => (chosen ? repWindow(chosen, head.end) : { start: head.start, end: head.end }), [chosen, head]);
 
-  const [clip, setClip] = useState<Clip | null>(null);
+  // undefined while this browser is searched for the clip: its place is kept, so that nothing jumps when it comes
+  const [clip, setClip] = useState<Clip | null | undefined>(undefined);
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
-  const [pane, setPane] = useState<Pane>(isSeededDemo(a) ? "video" : a.reconstruction ? "body" : "path");
+  const [pane, setPane] = useState<Pane>("video");
   const showBlob = useCallback((b: Blob) => {
     setClip({ sources: [{ src: URL.createObjectURL(b) }], own: true });
     setPane("video");
@@ -109,6 +110,9 @@ function Analysis({ analysis: a }: { analysis: SetAnalysis }) {
       else if (isSeededDemo(a)) {
         setClip(DEMO_CLIP);
         setPane("video");
+      } else {
+        setClip(null);
+        setPane(a.reconstruction ? "body" : "path");
       }
     });
     return () => { live = false; };
@@ -153,12 +157,12 @@ function Analysis({ analysis: a }: { analysis: SetAnalysis }) {
     if (r) jump(stickingTime(traj, r) ?? r.concentric.start_s, n);
   };
   const panes: { value: Pane; label: string }[] = [
-    ...(clip ? [{ value: "video" as const, label: "Video" }] : []),
+    ...(clip !== null ? [{ value: "video" as const, label: "Video" }] : []),
     ...(a.reconstruction ? [{ value: "body" as const, label: "3D" }] : []),
     ...(focus ? [{ value: "path" as const, label: "Bar path" }] : []),
   ];
   const paneOf: Record<Pane, ReactNode> = {
-    video: clip && (
+    video: clip === undefined ? <div className="clip" style={{ aspectRatio: `${a.video.width} / ${a.video.height}` }} aria-busy="true" /> : clip && (
       <VideoStage analysis={a} head={head} sources={clip.sources} onReady={setVideo} onError={() => { setClip(null); setPane(a.reconstruction ? "body" : "path"); toast("This browser cannot play that clip. The measurements are unaffected.", "error"); }} />
     ),
     body: a.reconstruction && (
@@ -223,7 +227,7 @@ function Analysis({ analysis: a }: { analysis: SetAnalysis }) {
             {stall != null && <span><i className="key-stick" />Sticking point</span>}
             {hasGaps && <span><i className="key-gap" />Bar not seen</span>}
           </div>
-          <ClipNote id={a.id} clip={clip} onAdd={(f) => { showBlob(f); void saveClip(a.id, f).then((ok) => ok || toast("Your browser would not store the clip. It plays until you close this page.")); }} onRemoved={() => { setClip(null); setVideo(null); setPane(a.reconstruction ? "body" : "path"); }} />
+          <ClipNote id={a.id} clip={clip ?? null} onAdd={(f) => { showBlob(f); void saveClip(a.id, f).then((ok) => ok || toast("Your browser would not store the clip. It plays until you close this page.")); }} onRemoved={() => { setClip(null); setVideo(null); setPane(a.reconstruction ? "body" : "path"); }} />
         </section>
       )}
 
@@ -276,7 +280,7 @@ function Analysis({ analysis: a }: { analysis: SetAnalysis }) {
       )}
 
       <DeleteAnalysis id={a.id} />
-      {sharing && <Suspense fallback={null}><ShareSheet open analysis={a} clip={clip} onClose={() => setSharing(false)} /></Suspense>}
+      {sharing && <Suspense fallback={null}><ShareSheet open analysis={a} clip={clip ?? null} onClose={() => setSharing(false)} /></Suspense>}
     </Page>
   );
 }
@@ -299,7 +303,7 @@ function Fix({ id }: { id: string }) {
     <div>
       <dt>Fix to test</dt>
       <dd>
-        <span>{draft.data ? draft.data.intervention.label : <Skeleton width="9em" />}</span>
+        <span>{draft.data ? draft.data.intervention.label : <Skeleton width="6em" />}</span>
         <Button size="sm" disabled={!draft.data} busy={take.busy} onClick={start}>Test a fix</Button>
         {take.error && <Notice tone="error" title="The test was not saved">{take.error.message}</Notice>}
       </dd>

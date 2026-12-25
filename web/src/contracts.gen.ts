@@ -537,6 +537,7 @@ export interface Experiment {
   is_demo?: boolean;
   created_at: string;
   suggested_by?: string | null;
+  connection_id?: string | null;
   suggested_reason?: string | null;
   takes?: string | null;
 }
@@ -851,6 +852,7 @@ export interface RoutineProposal {
   created_at: string;
   experiment_id?: string | null;
   suggested_by?: string | null;
+  connection_id?: string | null;
 }
 /**
  * This interface was referenced by `Contracts`'s JSON-Schema

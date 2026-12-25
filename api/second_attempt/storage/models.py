@@ -141,6 +141,7 @@ class AiClientRow(Base):
     __tablename__ = "ai_clients"
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     doc: Mapped[str] = mapped_column(Text)                               # Fernet ciphertext: it includes the secret
+    network: Mapped[str] = mapped_column(String(64), index=True, server_default="")     # keyed hash
     created_at: Mapped[datetime] = mapped_column(index=True)
 
 
@@ -159,7 +160,7 @@ class AiConnectionRow(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"))
     client_id: Mapped[str] = mapped_column(String(64), ForeignKey("ai_clients.id", ondelete="CASCADE"), index=True)
-    app_name: Mapped[str] = mapped_column(String(80))
+    app_name: Mapped[str] = mapped_column(String(200))
     kind: Mapped[str] = mapped_column(String(16))
     returns_to: Mapped[str] = mapped_column(String(255))
     shares_training: Mapped[bool] = mapped_column(Boolean)

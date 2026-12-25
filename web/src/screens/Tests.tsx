@@ -8,6 +8,7 @@ import { longDate, shortDate } from "@/ui/dates";
 import { formatMeasure, useUnits } from "@/ui/units";
 import { chance, LIFT_NAME, plural, PLUS_MINUS, STATUS } from "@/ui/words";
 import { AboutTest } from "./coach/About";
+import { testQuestion, theApp } from "./coach/appName";
 import { Suggested } from "./coach/Words";
 import { ProposalReview, RoutineSheet } from "./RoutineEdit";
 import { EvidenceList, Limits, Loaded } from "./shared";
@@ -67,7 +68,7 @@ function TestRow({ e }: { e: Experiment }) {
     <li>
       <Link href={`/tests/${encodeURIComponent(e.id)}`}>
         <div>
-          <h3>{e.question}</h3>
+          <h3>{testQuestion(e)}</h3>
           <p className="quiet">{LIFT_NAME[e.lift]}. {e.status === "proposed" ? `${plural(e.sessions_per_arm, "session")} with the change.` : e.result ? "" : `${c.intervention} of ${e.sessions_per_arm} test sessions done.`}</p>
           {e.suggested_by && <Suggested by={e.suggested_by} />}
         </div>
@@ -128,7 +129,7 @@ function Detail({ e }: { e: Experiment }) {
       <Link href="/tests" className="crumb"><Icon name="back" width={16} height={16} />Tests</Link>
       <header>
         <p className="quiet" ref={status} tabIndex={-1}>{LIFT_NAME[e.lift]}. {STATUS[e.status]}{e.started_on ? `, started ${longDate(e.started_on)}` : ""}.</p>
-        <h1 className="hero">{e.question}</h1>
+        <h1 className="hero">{testQuestion(e)}</h1>
         {e.suggested_by && <Suggested by={e.suggested_by} reason={e.suggested_reason} />}
       </header>
 
@@ -174,7 +175,7 @@ function Detail({ e }: { e: Experiment }) {
           <dl>
             <div><dt>Expectation</dt><dd>{e.hypothesis}</dd></div>
             <div><dt>Baseline</dt><dd><strong>{e.baseline.label}</strong>{e.baseline.instruction}</dd></div>
-            <div><dt>Test</dt><dd><strong>{e.intervention.label}</strong>{e.intervention.instruction}{theirChange && <span className="quiet theirs">The change is in the words of {e.suggested_by}, not checked by us.</span>}</dd></div>
+            <div><dt>Test</dt><dd><strong>{e.intervention.label}</strong>{e.intervention.instruction}{theirChange && <span className="quiet theirs">The change is in the words of {theApp(e.suggested_by!)}, not checked by us.</span>}</dd></div>
             <div><dt>Pass mark</dt><dd>{e.metric_label} has to be {e.higher_is_better ? "higher" : "lower"} by at least <strong className="inline">{min?.value} {min?.unit}</strong> on average, beyond any trend you were already on.</dd></div>
             <div><dt>Length</dt><dd>{plural(e.sessions_per_arm, "session")} with the change. {!over && e.takes} {over ? "It ended with" : "Now at"} {c.baseline} baseline and {c.intervention} test.</dd></div>
           </dl>

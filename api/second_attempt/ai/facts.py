@@ -75,11 +75,11 @@ def camera_only(a: SetAnalysis) -> SetAnalysis:
 
     The explanations are worked out again by the same rules without the log, instead of cutting sentences out of the
     stored ones: their shares and wording depend on it. A load is the user's own only on a set without a link.
+
+    A comparison with a rep of another clip goes as a whole. That clip was picked for having nearly the same load, so
+    that there is one at all would tell what this set weighed, or the other one.
     """
-    comparison = a.comparison
-    if comparison and not comparison.reference_label.startswith(OWN_REFERENCE):
-        comparison = comparison.model_copy(update={       # the stored label can name the load of the other set
-            "reference_label": f"Your fastest rep of an earlier filmed set (rep {comparison.reference_rep})"})
+    comparison = a.comparison if a.comparison and a.comparison.reference_label.startswith(OWN_REFERENCE) else None
     return a.model_copy(update={
         "load_kg": None if a.linked_workout_id else a.load_kg, "linked_workout_id": None,
         "linked_exercise_index": None, "linked_set_index": None, "comparison": comparison,

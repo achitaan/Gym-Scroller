@@ -43,8 +43,13 @@ describe("the words of an AI app", () => {
     expect(inPlainText("Stuck at {1}, not {9}", evidence, (m) => formatMeasure(m, "metric"))).toBe("Stuck at 39 %, not [not available]");
   });
   it("says who wrote what", () => {
-    expect(origin("Claude", [evidence[0]!])).toBe("Words by Claude, not checked by us. Figures from your films.");
-    expect(origin("Claude", evidence)).toBe("Words by Claude, not checked by us. Figures from your data.");
-    expect(origin("Claude", [])).toContain("no figure");
+    const by = (evidence: Evidence[]) => origin({ author: "Claude", author_kind: "claude", evidence });
+    expect(by([evidence[0]!])).toBe("Words by Claude, not checked by us. Figures from your films.");
+    expect(by(evidence)).toBe("Words by Claude, not checked by us. Figures from your data.");
+    expect(by([])).toContain("no figure");
+  });
+  it("says of an app we do not know that it is one, and that it needs no password", () => {
+    expect(origin({ author: "Second Attempt", author_kind: "other", evidence: [] })).toBe(
+      "Words by the connected app “Second Attempt”, not checked by us. It names no figure from your data. We never ask for a password, and it does not need one.");
   });
 });

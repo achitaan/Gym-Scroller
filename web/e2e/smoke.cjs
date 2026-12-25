@@ -55,6 +55,17 @@ async function main(browser) {
     await page.waitForTimeout(1500);
     const box = await video.boundingBox();
     await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.242);
+    // A weight from the log goes when its set does. If it stayed, it would pass for one the lifter typed.
+    const logged = page.getByLabel(/Which logged set/), weight = page.getByLabel(/^Weight on the bar/);
+    const undo = { "no logged set": () => logged.selectOption({ index: 0 }), "another lift": () => page.getByRole("radio", { name: "Bench" }).check() };
+    for (const [how, go] of Object.entries(undo)) {
+      await logged.selectOption({ index: 1 });
+      expect(Number(await weight.inputValue()) > 0, "the weight of the logged set");
+      await go();
+      const gone = page.waitForFunction((field) => field.value === "", await weight.elementHandle(), { timeout: 2000 });    // the field follows a frame later
+      expect(await gone.catch(() => false), `no weight left after choosing ${how}`);
+    }
+    await page.getByRole("radio", { name: "Squat" }).check();
     await page.getByRole("button", { name: "Read this set" }).click();
     await page.waitForURL(/\/film\/.+/, { timeout: 120_000 });
     const analysis = await get(new URL(page.url()).pathname.replace("/film/", "/analyses/"));

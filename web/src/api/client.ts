@@ -14,8 +14,10 @@ export class ApiError extends Error {
 export const UNAUTHORIZED_EVENT = "sa:unauthorized";
 
 let csrf: string | null = null;
+/** How often a full server is asked again before the user hears of it, about every six seconds. */
+const BUSY_RETRIES = 7;
 
-async function request<T>(method: string, path: string, body?: unknown, retried = false): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, retried = false, waited = 0): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (method !== "GET" && csrf) headers["X-CSRF-Token"] = csrf;
   const form = body instanceof FormData;
@@ -38,7 +40,11 @@ async function request<T>(method: string, path: string, body?: unknown, retried 
     const message = raw?.message ?? detail?.message ?? (typeof raw?.detail === "string" ? raw.detail : fallbackMessage(res.status));
     if (code === "csrf" && !retried) { // another tab signed in again; the write was refused, so repeating it is safe
       keepCsrf(await request<Session>("GET", "/session"));
-      return request<T>(method, path, body, true);
+      return request<T>(method, path, body, true, waited);
+    }
+    if (code === "busy" && waited < BUSY_RETRIES) { // turned away before it was read; not all at the same moment again
+      await new Promise((go) => setTimeout(go, 4000 + 4000 * Math.random()));
+      return request<T>(method, path, body, retried, waited + 1);
     }
     if (res.status === 401 && path !== "/session") window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
     throw new ApiError(res.status, code, message);

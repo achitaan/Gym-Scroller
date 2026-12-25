@@ -442,6 +442,7 @@ class RoutineProposal(Contract):
     created_at: datetime
     experiment_id: str | None = None
     suggested_by: str | None = None       # the AI app that suggested it; None when the user or the rules did
+    connection_id: str | None = None      # its connection: names can be alike, so only this says whose it is
 
 
 class Experiment(Contract):
@@ -468,6 +469,7 @@ class Experiment(Contract):
     is_demo: bool = False
     created_at: datetime
     suggested_by: str | None = None       # as in RoutineProposal
+    connection_id: str | None = None
     suggested_reason: str | None = None   # that app's own words, never mixed into ours
     takes: str | None = None              # how long at the logged pace, as designed; None when the log cannot say
 

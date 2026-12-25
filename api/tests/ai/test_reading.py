@@ -52,11 +52,12 @@ async def test_overview(demo):
         assert "made-up" in seen["demo"] and seen["units"].endswith("kg.")
         assert seen["newest_filmed_sets"][0]["set_id"] == "demo-analysis"
         assert seen["open_tests"] == seen["waiting_for_the_user"] == seen["calls_without_your_number"] == []
-        assert seen["notes"] == "There are 0 notes by AI apps."
+        assert seen["notes"] == "Notes left here by AI apps: 0." and "newest_note" not in seen
         await ai.note("The bar stopped {1} of the way up.", f"{SET}/rep:4/sticking_height", title="Sticking point")
         await ai.read("suggest_test", set_id="demo-analysis", why="The bar stopped at the same height in every rep.")
         seen = await ai.read("overview")
-        assert seen["notes"] == 'There is 1 note by an AI app. The newest: "Sticking point".'
+        assert seen["notes"] == "Notes left here by AI apps: 1."
+        assert seen["newest_note"] == {"title": "Sticking point", "left_by": "Claude"}
         [waiting] = seen["waiting_for_the_user"]
         assert (waiting["kind"], waiting["suggested_by"]) == ("test", "Claude")
 

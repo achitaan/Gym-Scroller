@@ -320,6 +320,7 @@
 .your-ai { font-size: var(--t-sm); max-width: none; margin-top: var(--s4); border-top: 1px solid var(--rule); padding-top: var(--s4); }
 .your-ai:has(svg) { border-top: 3px solid var(--ink); padding-top: 0; }
 .your-ai a:has(svg) { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 52px; padding: var(--s2) 0; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.your-ai svg { flex: none; }
 .your-ai a:has(svg):hover { text-decoration: underline; }
 @media (min-width: 900px) {
   .connect { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s7); }
@@ -351,6 +352,7 @@
 .agree-group .check > span { display: grid; gap: var(--s2); }
 .agree header .notice { margin-top: calc(-1 * var(--s4) - 1px); } /* its rule lies on the one above */
 .agree-group .bullets { font-size: var(--t-sm); color: var(--ink-2); }
+.agree-group .check + .bullets { margin-left: calc(24px + var(--s3)); }
 .agree-end > p { overflow-wrap: anywhere; }
 .agree-end { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); border-top: 3px solid var(--ink); padding-top: var(--s4); }
 @media (min-width: 900px) { .agree-group { grid-template-columns: 200px minmax(0, 1fr); gap: var(--s6); } }

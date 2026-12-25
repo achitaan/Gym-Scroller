@@ -61,10 +61,11 @@ async def create(draft: ExperimentIn, ctx: Ctx) -> Experiment:
         return await store_draft(draft, ctx)
 
 
-async def store_draft(draft: Experiment, ctx: Context, suggested_by: str | None = None) -> Experiment:
+async def store_draft(draft: Experiment, ctx: Context, suggested_by: str | None = None,
+                      connection_id: str | None = None) -> Experiment:
     """Only baseline sessions we can trace to the user's own data are kept; observe() then re-reads their values.
 
-    Nobody but an AI app's own tool names an app or its reason, so what a browser sends for either is dropped.
+    Nobody but an AI app's own tool names an app, its connection or its reason, so what a browser sends is dropped.
     Needs the user's write lock, or two at once could both take the last place.
     """
     await room_for_test(ctx.repo)
@@ -76,7 +77,8 @@ async def store_draft(draft: Experiment, ctx: Context, suggested_by: str | None 
     return await _save(draft.model_copy(update={
         "id": str(uuid.uuid4()), "created_at": datetime.now(UTC), "status": ExperimentStatus.proposed,
         "started_on": None, "observations": baseline, "result": None, "is_demo": ctx.user.is_demo,
-        "suggested_by": suggested_by, "suggested_reason": draft.suggested_reason if suggested_by else None}), ctx)
+        "suggested_by": suggested_by, "connection_id": connection_id,
+        "suggested_reason": draft.suggested_reason if suggested_by else None}), ctx)
 
 
 @router.post("/experiments/{experiment_id}/start")

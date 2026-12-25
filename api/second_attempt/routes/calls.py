@@ -223,14 +223,13 @@ class AiCall(Contract):
 
 async def _app(ctx: Context, connection_id: str) -> Caller:
     """Which app this is. It keeps its identity when it connects or registers again under another name, as far as we can
-    know: Claude and ChatGPT by the address they return to, any other app by its registration."""
+    know: Claude and ChatGPT by their addresses, any other app by its registration."""
     row = await ctx.db.scalar(select(AiConnectionRow).where(
         AiConnectionRow.id == connection_id, AiConnectionRow.user_id == ctx.user.id))
     if row is None:
         raise AppError(401, "not_connected", "This connection has ended. The user can connect again.")
-    known = row.kind in ("claude", "chatgpt")
-    return Caller(by="ai", id=f"{row.kind}:{row.returns_to}" if known else f"{calls.UNKNOWN_APP}{row.client_id}",
-                  name=row.app_name, address=row.returns_to)
+    return Caller(by="ai", id=f"client:{row.client_id}" if row.kind == "other" else row.kind, name=row.app_name,
+                  address=row.returns_to)
 
 
 def _for_ai(record: CallRecord, app: Caller) -> AiCall:

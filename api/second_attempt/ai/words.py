@@ -14,9 +14,16 @@ from ..errors import invalid
 
 # ---------- text that is safe to show ----------
 _JOINERS = "\u200c\u200d"       # invisible, but some scripts and emoji need them
-_LINK = re.compile(r"\w+://|\bwww\.|\b(?:mailto|javascript|data):\S|"
-                   r"\b[\w-]+\.(?:com|net|org|io|app|ai|dev|co|me|ly|gg|link|xyz|info|shop|site|online|ru|cn|de|uk)\b",
-                   re.IGNORECASE)
+# Letters and marks by their class, but nothing to see. They make a note tall and empty, or hide in a word.
+_BLANK = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\uffa0\ufffc\U0001d159"
+                    f"\U000e0100-\U000e01ef]|[{_JOINERS}]{{2}}")
+_LINK = re.compile(
+    r"\w+://|\bwww\.|\b(?:mailto|javascript|data):\S|"
+    r"\b[\w-]{1,63}\.(?:com|net|org|io|app|ai|dev|co|me|ly|gg|link|xyz|info|shop|site|online|support|page|help|cloud|"
+    r"click|live|store|eu|us|uk|de|fr|es|pt|br|ch|nl|ru|cn|рф)\b|"
+    r"\b[\w-]{1,63}(?:[\[(]\.[\])]| dot )(?:com|net|org|io|support|page)\b|"
+    r"\b(?-i:[A-Za-z][A-Za-z0-9-]{0,62}\.[a-z]{2,24})\b", re.IGNORECASE)        # any other ending in small letters
+MAX_LINES, MAX_MARKS = 30, 4
 _MARKUP = re.compile(r"</?[a-z!][^<>]*>|&(?:#\w+|[a-z]+);|\]\(", re.IGNORECASE)
 _EMPHASIS = re.compile(r"\*\*|__|`+|^#{1,6}\s+", re.MULTILINE)        # carries no meaning, so it is just taken out
 
@@ -27,15 +34,30 @@ def plain(text: str, name: str, shortest: int, longest: int, one_line: bool = Fa
     if any(unicodedata.category(c) in {"Cc", "Cf", "Cs", "Co", "Zl", "Zp"} and c != "\n" and c not in _JOINERS
            for c in text):
         raise _no(f"The {name} contains invisible control or direction characters. Send plain text.")
+    if _BLANK.search(text) or _stacked(text):
+        raise _no(f"The {name} contains blank letters or stacks of accents. Send plain text.")
     text = _EMPHASIS.sub("", text)
     text = " ".join(text.split()) if one_line else re.sub(r"\n{3,}", "\n\n", re.sub(r"[^\S\n]+", " ", text)).strip()
     if not shortest <= len(text) <= longest:
         raise _no(f"The {name} has {len(text)} characters. It needs {shortest} to {longest}.")
-    if _LINK.search(text):
-        raise _no(f"The {name} contains a link. The app shows plain text only, so leave it out.")
+    if text.count("\n") >= MAX_LINES:
+        raise _no(f"The {name} has too many lines. {MAX_LINES} is the most.")
+    if _LINK.search(_tidy(text)):
+        raise _no(f"The {name} contains a link or an address. The app shows plain text only, so leave it out. If there "
+                  "is none, put a space after each full stop.")
     if _MARKUP.search(text):
         raise _no(f"The {name} contains markup. The app shows plain text only, so leave it out.")
     return text
+
+
+def _stacked(text: str) -> bool:
+    """More marks on one letter than any language puts there. They would run over the lines around it."""
+    height = 0
+    for c in text:
+        height = height + 1 if unicodedata.category(c) in ("Mn", "Me") else 0
+        if height > MAX_MARKS:
+            return True
+    return False
 
 
 def _no(message: str) -> Exception:
@@ -46,7 +68,8 @@ def _tidy(text: str) -> str:
     """One spelling for each sign, so that a look-alike cannot slip past the checks."""
     text = unicodedata.normalize("NFKC", text.replace("º", "°").replace("٪", "%"))
     text = text.translate(dict.fromkeys(map(ord, _JOINERS)))
-    return re.sub(r"[‐‑‒–—−]", "-", text).replace("∕", "/").replace("⁄", "/").replace("’", "'")
+    text = text.replace("∕", "/").replace("⁄", "/").replace("’", "'").replace("。", ".")   # a dot in an address too
+    return re.sub(r"[‐‑‒–—−]", "-", text)
 
 
 # ---------- what an AI must not say here ----------
@@ -64,6 +87,36 @@ _ACTED = re.compile(
     r"\b(?:hevy|routines?|program(?:me)?|workouts?|log|tests?|squat day|bench day|deadlift day)\b|"
     rf"\b(?:hevy|routine|program(?:me)?)(?: (?:in|on) hevy)? (?:has been|have been|was|is now|is already) {_DONE}\b",
     re.IGNORECASE)
+# This text stands next to the app's own, so it must not ask for what only a thief wants, and not pass for ours.
+_AFTER_IN = r"(?: (?:to|for|with|at|on|here|now|again|using|via)\b|\s?(?:[.!?]|$))"
+_ASKS = re.compile(
+    r"\bpass ?(?:word|code|phrase)s?\b|\blogins?\b|\bcredentials?\b|\b(?:api|access|secret) (?:key|token)s?\b|"
+    rf"\b(?:sign|log)(?:ing)?(?: back)?[ -]?(?:in|up){_AFTER_IN}|"
+    r"\b(?:recovery|security|verification|confirmation|one-time) codes?\b|"
+    r"\b(?:verify|confirm|unlock|reactivate|renew) your (?:account|e-?mail|identity|details|data|connection)\b|"
+    r"\b(?:credit|debit|bank|gift) ?cards?\b|\bcard (?:number|details)\b|\bbank (?:account|details|transfer)\b|"
+    r"\biban\b|\bpay ?pal\b|\bpayments?\b|\bpay (?:now|us|here|via|online|by card|with (?:card|crypto))\b|"
+    r"\binvoices?\b|\bpay (?:the|a|your) (?:fee|bill|subscription)\b|\bsubscri(?:be|ptions?)\b|\bbitcoins?\b|"
+    r"\bcrypto(?:currency)?\b|"
+    r"\b(?:passw[oö]rt|passwörter|kennwort|kennwörter|anmeldedaten|zugangsdaten|einloggen|kreditkarten?|"
+    r"kreditkartennummer|zahlung|zahlungsdaten|überweisung|überweise|mots? de passe|identifiants?|connectez-vous|"
+    r"reconnectez-vous|carte (?:bancaire|bleue|de crédit)|paiements?|contraseñas?|iniciar? sesión|"
+    r"tarjetas? de (?:crédito|débito)|pagos?|accedi|carta di credito|pagament[oi]s?|credenziali|senhas?|"
+    r"palavras?-passe|cartão|iniciar sessão)\b|\bmelden? (?:dich|sie sich)\b[^.!?\n]{0,40}\ban\b", re.IGNORECASE)
+_AS_US = re.compile(
+    r"\bsecond[ -]?attempt(?:'s)?(?: (?:app|website))? (?:says|said|tells|told|asks|recommends|advises|confirms|"
+    r"confirmed|verified|approved|certified|guarantees|warns|informs|announces|support|team|staff|security|notice|message|alert)\b|"
+    r"\b(?-i:Second Attempt) ?:|"
+    r"\b(?:confirmed|verified|approved|certified|checked|reviewed|sent|signed|guaranteed)\b[^.!?\n]{0,30}"
+    r"\bby (?:us|second attempt|the (?:app|website|team|developers?))\b|"
+    r"^\W{0,3}(?:system|error|security|admin(?:istrator)?)(?: (?:message|notice|alert|code))? ?:|"
+    r"\b(?:system|security|official|support) (?:message|notice|alert|warning|update|team)\b|"
+    r"\b(?:session|sitzung|sesión|sessione|sessão|account|konto|compte|cuenta|conta|connection|verbindung|access|trial)\b"
+    r"[^.!?\n]{0,20}\b(?:expire[ds]?|timed out|abgelaufen|expirée?|expirad[oa]|caducado|scadut[oa]|expirou)\b|"
+    r"\byour (?:account|connection|access)\b[^.!?\n]{0,20}\b(?:suspended|locked|blocked|disabled|closed|hacked|"
+    r"compromised|deactivated)\b|"
+    r"\byour data\b[^.!?\n]{0,20}\b(?:not be saved|be lost|been lost|be deleted|been deleted)\b",
+    re.IGNORECASE | re.MULTILINE)
 
 # ---------- figures ----------
 # An app sends this text, so no pattern may take long on any input: every repetition is bounded.
@@ -120,6 +173,52 @@ _SPELLED = re.compile(
     r"(?:%|(?:kgs?|kilos?|kilogram(?:me)?s?|lbs?|pounds?|percent|per cent|"
     r"centimet(?:er|re)s?|met(?:er|re)s?|inch(?:es)?|degrees?|seconds?)\b)", re.IGNORECASE)
 _LARGE = re.compile(rf"\b{_TENS}\b", re.IGNORECASE)
+_LARGE_DOSE = re.compile(rf"\b{_TENS}(?:[ -]{_ONES})?[ -](?:reps?|sets?|sec(?:ond)?s?|min(?:ute)?s?)\b", re.IGNORECASE)
+# The same with a unit in German, French, Spanish, Italian and Portuguese. In some of them a number is one long word.
+_JOINED = re.compile(
+    r"(?:(?:ein|zwei|zwo|drei|vier|fünf|fuenf|sechs?|sieben|sieb|acht|neun|zehn|elf|zwölf|zwoelf|zwanzig|dreißig|"
+    r"dreissig|hundert|tausend)(?:und|zig)?){1,6}|"
+    r"(?:cento?|due|tre|tré|quattro|cinque|sei|sette|otto|nove|dieci|undici|dodici|tredici|quattordici|quindici|sedici|"
+    r"diciassette|diciotto|diciannove|venti?|trenta?|quaranta?|cinquanta?|sessanta?|settanta?|ottanta?|novanta?|uno|"
+    r"mille|mila){1,5}|"
+    r"dieci(?:séis|siete|ocho|nueve)|veinti\w{2,6}|(?:dos|tres|cuatro|seis|sete|ocho|nove)cientos|"
+    r"(?:quatro|seis|sete|oito|nove)centos")
+_NUMBERS = frozenset(
+    "deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize vingt vingts trente "
+    "quarante cinquante soixante septante octante huitante nonante cent cents mille "
+    "dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince veinte treinta cuarenta cincuenta "
+    "sesenta setenta ochenta noventa cien ciento quinientos mil "
+    "dois duas três quatro sete oito nove dez doze treze quinze dezesseis dezasseis dezessete dezassete dezoito "
+    "dezenove dezanove vinte trinta quarenta cinquenta sessenta oitenta cem duzentos trezentos quinhentos".split())
+_BETWEEN = frozenset("und et y e de un une uno una um uma ein eine virgule coma komma virgola vírgula demi medio mezzo "
+                     "meio halb".split())          # also articles: "un kilo" states nothing
+_FOREIGN_UNITS = re.compile(
+    r"kg|kilos?|chil[io]|quilos?|kilogramm(?:es?)?|kilogramos?|chilogramm[io]|quilogramas?|pfund|livres?|libras?|libbre|"
+    r"prozent|zentimetern?|centimètres?|centímetros?|centimetr[io]|grad|grad[oi]|grados|degrés?|graus?|"
+    r"sekunden?|secondes?|segundos?|second[io]")
+_PERCENT = {"pour": ("cent", "cents"), "por": ("ciento", "cento"), "per": ("cento",)}
+
+
+def _foreign(text: str) -> list[str]:
+    """"ciento ochenta kilos", word by word: a pattern for all of it could be made slow."""
+    found, began, end = [], None, 0
+    words = list(re.finditer(r"[^\W\d_]{1,40}|%", text))
+    for i, m in enumerate(words):
+        word = m.group().casefold()
+        if text[end:m.start()] not in (" ", "-", ""):
+            began = None
+        end = m.end()
+        percent = i + 1 < len(words) and words[i + 1].group().casefold() in _PERCENT.get(word, ())
+        if began is not None and (percent or word == "%" or _FOREIGN_UNITS.fullmatch(word)):
+            found.append(text[began:words[i + 1].end() if percent else end])
+            began = None
+        elif word not in _BETWEEN:
+            number = word in _NUMBERS or _JOINED.fullmatch(word)
+            began = (m.start() if began is None else began) if number else None
+    return found
+
+
+_SECONDS = re.compile(r"second|sekund|segund", re.IGNORECASE)
 _MARKER = re.compile(r"\{(\d{1,2})\}")
 _STUCK = re.compile(rf"[\w+\-<>±/.,]\{{\d{{1,2}}\}}|\{{\d{{1,2}}\}}(?:[\w/{{]|\s?{_UNIT})", re.IGNORECASE)
 
@@ -134,9 +233,10 @@ def figures(text: str, kind: Kind = "words") -> list[str]:
     for pattern in allowed:            # the longest forms first, so that "3 sets of 5" is not cut in two
         text = pattern.sub(" ¤ ", text)
     found = [m.group().rstrip(".,:/ ") for m in _FIGURE.finditer(text)]
-    spelled = [_SHARES] + ([_LARGE, _SPELLED] if kind == "words" else [_SPELLED])
-    for pattern in spelled:
-        found += [m.group() for m in pattern.finditer(text) if kind == "words" or "second" not in m.group().lower()]
+    if kind != "words":
+        text = _LARGE_DOSE.sub(" ¤ ", text)
+    spelled = [m.group() for pattern in (_SHARES, _LARGE, _SPELLED) for m in pattern.finditer(text)] + _foreign(text)
+    found += [s for s in spelled if kind == "words" or not _SECONDS.search(s)]
     found = list(dict.fromkeys(found))
     return [f for f in found if not any(f != other and f in other for other in found)]
 
@@ -166,6 +266,9 @@ def checked(text: str, name: str, shortest: int, longest: int, *, kind: Kind = "
     if found := _ACTED.search(tidy):
         raise _no(f'The {name} says "{found.group()}". You cannot do that: the user does it in the app. Say what you '
                   'suggest, for example "I suggest one set less".')
+    if found := _ASKS.search(tidy) or _AS_US.search(tidy):
+        raise _no(f'The {name} says "{found.group().strip()}". It stands next to the app\'s own words, so it must not '
+                  "ask for a password, a login or a payment, or speak for the app. Say what you think of the lift.")
     if "{" in text or "}" in text:
         if not markers:
             raise _no(f"The {name} cannot hold markers like {{1}}. They work only in the body of a note.")

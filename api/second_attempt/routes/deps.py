@@ -17,10 +17,14 @@ from ..hevy import HevyClient, HevyOAuth, HevySync, UserLocks
 from ..security import (
     ANALYSES_PATH,
     KNOWN_REGISTER,
+    LARGE_BODIES_AT_ONCE,
     SESSION_COOKIE,
     UPLOAD_PATH,
+    VIDEOS_AT_ONCE,
     Quota,
+    Room,
     Signer,
+    Upload,
     UserSlots,
     cookie_name,
 )
@@ -67,6 +71,8 @@ class Services:
     address_quotas: dict[str, Quota] = field(default_factory=address_quotas)
     user_slots: UserSlots = field(default_factory=lambda: UserSlots(REQUESTS_AT_ONCE))
     ai_slots: UserSlots = field(default_factory=lambda: UserSlots(REQUESTS_AT_ONCE))    # apart, so the page never waits
+    large_bodies: Room = field(default_factory=lambda: Room(LARGE_BODIES_AT_ONCE))
+    videos: Room = field(default_factory=lambda: Room(VIDEOS_AT_ONCE))
     write_locks: UserLocks = field(default_factory=UserLocks)
     vision_slot: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(1))   # tracking fills the CPU
 
@@ -109,13 +115,22 @@ def _check(request: Request, svc: Services, user: User, token: str) -> None:
         raise AppError(429, "too_many_requests", "You sent too many requests of this kind. Wait a while and try again.")
 
 
-async def admit_large_body(request: Request) -> None:
-    svc = services(request)
+async def admit_large_body(request: Request, size: int) -> Upload:
+    svc, path = services(request), request.scope["path"]
     async with svc.sessions() as db:
         found = await _signed_in(request, svc, db)
     if found is None:
         raise NotSignedIn
-    _check(request, svc, *found)
+    user, token = found
+    upload = (svc.videos.enter(user.id, 1, user.is_demo) if path == UPLOAD_PATH
+              else svc.large_bodies.enter(user.id, size, user.is_demo))
+    try:
+        if path in LARGE_BODIES:        # the others are checked once they have arrived
+            _check(request, svc, user, token)
+    except AppError:
+        upload.leave()
+        raise
+    return upload
 
 
 async def optional_context(request: Request, svc: Annotated[Services, Depends(services)],

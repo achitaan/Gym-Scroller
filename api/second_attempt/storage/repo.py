@@ -5,7 +5,7 @@ from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import case, delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -43,7 +43,7 @@ from .models import (
 )
 
 UNUSED_CLIENT_LIFETIME = timedelta(days=7)
-MAX_UNUSED_CLIENTS = 10_000     # some 40 MB
+MAX_UNUSED_CLIENTS, MAX_PER_NETWORK = 10_000, 2_000         # some 40 MB
 _UNUSED_CLIENT = ~select(AiConnectionRow).where(AiConnectionRow.client_id == AiClientRow.id).exists()
 BATCH = 500     # keeps multi-row inserts below SQLite's and asyncpg's bound-parameter limits
 
@@ -275,13 +275,30 @@ async def purge_expired(db: AsyncSession, now: datetime) -> None:
         ~select(AiRequestRow).where(AiRequestRow.client_id == AiClientRow.id).exists()))
 
 
-async def forget_unused_clients(db: AsyncSession) -> None:
-    """Anyone may register an app, from as many addresses as they have. Over the limit, the oldest make room."""
-    newest_too_many = await db.scalar(select(AiClientRow.created_at).where(_UNUSED_CLIENT)
-                                      .order_by(AiClientRow.created_at.desc()).offset(MAX_UNUSED_CLIENTS).limit(1))
-    if newest_too_many:
+async def room_for_client(db: AsyncSession, network: str, now: datetime) -> bool:
+    """Anyone may register an app, from as many addresses as they have. So the oldest make room: those of the same
+    network when it holds its share, else those of the network with the most, which is whoever floods us.
+    An app that is connected, or that somebody is deciding on right now, always stays."""
+    idle = [_UNUSED_CLIENT, ~select(AiRequestRow).where(
+        AiRequestRow.client_id == AiClientRow.id, AiRequestRow.expires_at > now).exists()]
+
+    async def forget(network: str, count: int) -> int:
         # Locked ones are being connected or deleted right now, and waiting for them could end in a deadlock.
-        too_many = (select(AiClientRow.id).where(AiClientRow.created_at <= newest_too_many, _UNUSED_CLIENT)
-                    .with_for_update(skip_locked=True))
-        await db.execute(delete(AiClientRow).where(AiClientRow.id.in_(too_many))
-                         .execution_options(synchronize_session=False))
+        oldest = list(await db.scalars(
+            select(AiClientRow.id).where(AiClientRow.network == network, *idle).order_by(AiClientRow.created_at)
+            .limit(count).with_for_update(skip_locked=True)))
+        # Asked again now that they are locked: a request may have been opened in between.
+        done = await db.execute(delete(AiClientRow).where(AiClientRow.id.in_(oldest), *idle)
+                                .execution_options(synchronize_session=False))
+        return done.rowcount
+
+    held = await db.scalar(select(func.count()).select_from(AiClientRow).where(
+        AiClientRow.network == network, _UNUSED_CLIENT)) or 0
+    if (over := held - MAX_PER_NETWORK + 1) > 0 and await forget(network, over) < over:
+        return False
+    with_this = func.count() + case((AiClientRow.network == network, 1), else_=0)
+    most = (await db.execute(select(AiClientRow.network, func.count()).where(*idle).group_by(AiClientRow.network)
+                             .order_by(with_this.desc(), func.min(AiClientRow.created_at)))).all()
+    if (over := sum(count for _, count in most) - MAX_UNUSED_CLIENTS + 1) > 0:
+        await forget(most[0][0], over)
+    return True

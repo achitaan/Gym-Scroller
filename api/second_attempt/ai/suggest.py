@@ -34,10 +34,10 @@ from .call import Call
 from .facts import measure_name, pass_mark
 from .figures import show
 from .loads import In, Loads, Sets
-from .views import EditLine, EditStored, ExperimentStored, set_text
+from .views import CHANGE_END, QUESTION_END, EditLine, EditStored, ExperimentStored, experiment_line, set_text
 from .words import checked, second_change
 
-MAX_OPEN = 5                # undecided suggestions of each kind per user
+MAX_OPEN, MAX_OPEN_ALL = 5, 15      # undecided suggestions of each kind, per connection and per user
 
 
 # ---------- tests ----------
@@ -90,23 +90,30 @@ async def suggest_test(call: Call, set_id: str, why: str, change: OtherChange | 
             raise AppError(409, "test_running", f"Nothing was saved. A test on the {draft.lift} is already running, "
                                                 "and two changes at once cannot be told apart. Finish that one first.")
         waiting = [e for e in existing if e.status is ExperimentStatus.proposed]
-        same = next((e for e in waiting if e.suggested_by and (e.source_analysis_id, e.question) == (
-            stored.id, draft.question)), None)
-        if same is None and sum(bool(e.suggested_by) for e in waiting) >= MAX_OPEN:
-            raise AppError(409, "too_many", f"Nothing was saved. {MAX_OPEN} suggested tests already wait for the user. "
-                                            f"They decide on the Coach page: {call.coach_page}")
-        test_id = (same or await store_draft(draft, call.ctx, call.app_name)).id
+        suggested = [e for e in waiting if e.suggested_by]
+        same = next((e for e in suggested if (e.source_analysis_id, e.question) == (stored.id, draft.question)
+                     and (call.training or call.own(e))), None)     # what others suggested is not for every app
+        if same is None:
+            call.need_room(suggested, MAX_OPEN, MAX_OPEN_ALL, "suggested tests")
+            try:
+                new = await store_draft(draft, call.ctx, call.app_name, call.connection_id)
+            except AppError as error:
+                if error.code != "too_many":
+                    raise
+                raise AppError(409, "too_many", "Nothing was saved. There is no room for more tests. The user can turn "
+                                                f"some down: {call.app_page}/tests") from error
+        test_id = (same or new).id
     others = [e for e in waiting
               if e.lift is draft.lift and e is not same and (call.training or call.own_film_test(e))]
     if others:
-        names = ", ".join(f'"{e.question}"' for e in others[:3])
-        warnings.append(f"The user already has {len(others)} waiting test{'s' * (len(others) > 1)} on this lift: "
-                        f"{names} Only one can run at a time, so tell them which one you would start.")
+        warnings.append("The user already has other tests of this lift to decide on, see already_waiting. Only one can "
+                        "run at a time, so tell them which one you would start.")
     return ExperimentStored(        # from the draft: a stored one may come from an app that sees more
         test_id=test_id, question=draft.question, hypothesis=draft.hypothesis, measured_by=draft.metric_label,
         pass_mark=pass_mark(draft, call.pounds), before=draft.baseline.instruction,
         change=draft.intervention.instruction, sessions=draft.sessions_per_arm,
         takes=draft.takes or f"{draft.sessions_per_arm} sessions with the change.", warnings=warnings,
+        already_waiting=[experiment_line(e) for e in others[:MAX_OPEN]] or None,
         stored=("This test was already suggested. " if same else "Suggested, not started. ")
         + f"Only the user can start it, on the Coach page: {call.coach_page}")
 
@@ -136,12 +143,12 @@ async def _with_other_change(call: Call, draft: Experiment, change: OtherChange,
         usual = median(o.value for o in draft.observations if o.arm == "baseline")
         smallest = Measure(value=100 * draft.minimum_effect / usual, unit="%")
     return draft.model_copy(update={
-        "question": f"Does this change {'raise' if higher else 'reduce'} my {metric}: {label}?",
-        "hypothesis": f"{call.app_name} suggests this change. If it helps, your {metric} should "
+        "question": f"Does this change {'raise' if higher else 'reduce'} my {metric}{QUESTION_END}{label}?",
+        "hypothesis": f"An app you connected suggests this change. If it helps, your {metric} should "
                       f"{'rise' if higher else 'fall'} by at least {show(smallest)} beyond your current trend.",
         "intervention": draft.intervention.model_copy(update={
             "label": label[0].upper() + label[1:],
-            "instruction": f"{instruction}. Change nothing else. {_RECORD[draft.metric == 'e1rm']}"}),
+            "instruction": f"{instruction}{CHANGE_END}{_RECORD[draft.metric == 'e1rm']}"}),
         "changes": changes, "evidence": [], "pattern": FailurePattern.inconclusive})
 
 
@@ -156,11 +163,11 @@ async def _added(call: Call, draft: Experiment, exercise: AddedExercise, label: 
     if classify(template) is not draft.lift and any(
             e.template_id == template.id for w in await call.repo.workouts() if w.start_time >= since
             for e in w.exercises):
-        raise invalid(f"Nothing was saved. The user already does {template.title}, so adding it changes nothing that "
-                      "the sessions before the test do not have too. Name an exercise that is new, or no exercise.")
+        raise invalid("Nothing was saved. The user already does this exercise, so adding it changes nothing that the "
+                      "sessions before the test do not have too. Name an exercise that is new, or no exercise.")
     sets = [s.new() for s in exercise.sets]
     for new, typed in zip(sets, exercise.sets, strict=True):
-        loads.check(template.id, template.title, new, typed)
+        loads.check(template.id, "change.exercise", new, typed)
     warnings += loads.warnings
     return RoutineChange(
         kind="add_exercise", template_id=template.id, title=template.title, sets=sets,
@@ -186,14 +193,15 @@ class Edit(In):
     why: str = Field(description="One sentence for the user, in words. Only counts such as 'rep 4' or 'RPE 8'.")
 
 
-def _change(edit: Edit, now: Routine, loads: Loads) -> RoutineChange:
-    """Edits count positions in the routine as edited so far, so `now` moves along."""
+def _change(edit: Edit, name: str, now: Routine, loads: Loads) -> RoutineChange:
+    """Edits count positions in the routine as edited so far, so `now` moves along. `name` is the edit's, as in
+    edits[0]: what an exercise is called was typed by somebody, so it does not go into a message of ours."""
     why = checked(edit.why, "reason of an edit", 3, 200)
 
-    def fresh(title: str) -> list[RoutineSet]:
+    def fresh() -> list[RoutineSet]:
         sets = [s.new() for s in edit.sets]
         for new, typed in zip(sets, edit.sets, strict=True):
-            loads.check(edit.template_id, title, new, typed)
+            loads.check(edit.template_id, name, new, typed)
         return sets
     if edit.kind == "add_exercise":
         if not edit.sets:
@@ -203,14 +211,14 @@ def _change(edit: Edit, now: Routine, loads: Loads) -> RoutineChange:
             raise invalid("Nothing was saved. This exercise is not in the user's Hevy list. Use a template_id from "
                           "find_exercise.")
         return RoutineChange(kind=edit.kind, exercise_index=edit.exercise_index, template_id=edit.template_id,
-                             title=template.title, sets=fresh(template.title), rationale=why)
+                             title=template.title, sets=fresh(), rationale=why)
     at = edit.exercise_index
     if at is None or at >= len(now.exercises):
         raise invalid(f"Nothing was saved. {edit.kind} needs an exercise_index from 0 to {len(now.exercises) - 1}.")
     exercise = now.exercises[at]
     if exercise.template_id != edit.template_id:
-        raise invalid(f"Nothing was saved. Exercise {at} is now {exercise.title}, not the one you named. Call "
-                      "get_routine again and check the positions.")
+        raise invalid(f"Nothing was saved. Exercise {at} is now another one than {name} names. Call get_routine again "
+                      "and check the positions.")
     base = {"kind": edit.kind, "exercise_index": at, "title": exercise.title, "rationale": why}
     if edit.kind == "set_note":
         if edit.note is None:
@@ -219,25 +227,28 @@ def _change(edit: Edit, now: Routine, loads: Loads) -> RoutineChange:
     if edit.kind == "add_set":
         if not edit.sets:
             raise invalid("Nothing was saved. add_set needs sets.")
-        return RoutineChange(**base, set_index=edit.set_index, sets=fresh(exercise.title))
+        if edit.set_index is not None and edit.set_index > len(exercise.sets):
+            raise invalid(f"Nothing was saved. In {name}, set_index can be 0 to {len(exercise.sets)}.")
+        return RoutineChange(**base, set_index=edit.set_index, sets=fresh())
     if edit.set_index is None or edit.set_index >= len(exercise.sets):
-        raise invalid(f"Nothing was saved. {edit.kind} needs a set_index from 0 to {len(exercise.sets) - 1} for "
-                      f"{exercise.title}.")
+        raise invalid(f"Nothing was saved. {edit.kind} needs a set_index from 0 to {len(exercise.sets) - 1} in {name}.")
     if edit.kind == "remove_set":
+        if len(exercise.sets) == 1:
+            raise invalid(f"Nothing was saved. {name} would leave the exercise without sets.")
         return RoutineChange(**base, set_index=edit.set_index)
     if not edit.sets or len(edit.sets) != 1:
         raise invalid("Nothing was saved. update_set needs exactly one entry in sets.")
     old = exercise.sets[edit.set_index]
     new = edit.sets[0].over(old)
-    loads.check(edit.template_id, exercise.title, new, edit.sets[0], old)
+    loads.check(edit.template_id, name, new, edit.sets[0], old)
     return RoutineChange(**base, set_index=edit.set_index, set=new)
 
 
-def _step(now: Routine, change: RoutineChange) -> Routine:
+def _step(now: Routine, change: RoutineChange, name: str) -> Routine:
     try:
         return apply_changes(now, [change])
-    except ValueError as error:
-        raise invalid(f"Nothing was saved. {error}") from error
+    except ValueError as error:         # its text can hold the name of an exercise
+        raise invalid(f"Nothing was saved. The position in {name} is outside this routine.") from error
 
 
 def _in_words(p: RoutineProposal, pounds: bool) -> list[EditLine]:
@@ -254,14 +265,11 @@ def _in_words(p: RoutineProposal, pounds: bool) -> list[EditLine]:
         before = was[origin] if origin is not None else None
         if before == after:
             continue
-        texts = ["Not in the routine" if before is None else sets(before.sets), sets(after.sets)]
-        if after.notes != (before.notes if before else None):
-            added = (after.notes or "").removeprefix((before.notes if before else None) or "").strip()
-            texts[1] += f'. New note: "{added}"'
-        nth = f"{at}{'th' if at % 100 in (11, 12, 13) else {1: 'st', 2: 'nd', 3: 'rd'}.get(at % 10, 'th')}"
+        added = (after.notes or "").removeprefix((before.notes if before else None) or "").strip()
         lines.append(EditLine(
-            exercise=after.title, before=texts[0], after=texts[1],
-            position=nth + (f", after {p.after.exercises[at - 2].title}" if at > 1 else " in the routine")))
+            exercise=after.title, sets_before=sets(before.sets) if before else "Not in the routine",
+            sets_after=sets(after.sets), new_note=added or None, place=at,
+            after_exercise=p.after.exercises[at - 2].title if at > 1 else None))
     return lines
 
 
@@ -293,19 +301,19 @@ async def suggest_routine_change(call: Call, routine_id: str, edits: list[Edit],
             raise
         loads = await Loads.of(call, [e.template_id for e in edits], before)
         now, changes = before, []
-        for edit in edits:
-            changes.append(_change(edit, now, loads))
-            now = _step(now, changes[-1])
+        for i, edit in enumerate(edits):
+            changes.append(_change(edit, f"edits[{i}]", now, loads))
+            now = _step(now, changes[-1], f"edits[{i}]")
         test = await _linked_test(call, test_id, now, loads) if test_id else None
         same = next((p for p in waiting if p.before == before and p.after.exercises == now.exercises
                      and p.experiment_id == (test.id if test else None)), None)
-        if same is None and len(waiting) >= MAX_OPEN:
-            raise AppError(409, "too_many", f"Nothing was saved. {MAX_OPEN} suggested edits already wait for the user. "
-                                            f"They decide on the Coach page: {call.coach_page}")
-        saved = same or await propose(before, changes, reason, call.ctx, test.id if test else None, call.app_name)
+        if same is None:
+            call.need_room(waiting, MAX_OPEN, MAX_OPEN_ALL, "suggested edits")
+        saved = same or await propose(before, changes, reason, call.ctx, test.id if test else None, call.app_name,
+                                      call.connection_id)
     return EditStored(
         proposal_id=saved.id, routine=saved.routine_title, edits=_in_words(saved, call.pounds), warnings=loads.warnings,
-        linked_test=f"{test.question} ({test.status.value})" if test else None,
+        linked_test=experiment_line(test) if test else None,
         stored=("This edit was already suggested. " if same else "")
         + "Nothing has been written to Hevy. The user sees before and after under \"Waiting for your decision\" on the "
           f"Coach page and has to press Apply there: {call.coach_page}")

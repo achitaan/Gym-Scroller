@@ -9,6 +9,7 @@ import { LIFT_NAME, plural, trendLabel } from "@/ui/words";
 import { Sparkline } from "@/ui/charts/ProgressChart";
 import { TrendGlyph } from "@/ui/TrendGlyph";
 import { CallTeaser } from "./calls/Teaser";
+import { quoted, theApp } from "./coach/appName";
 import { isUnseen, newestFirst, notesSeen, suggestedEdits, suggestedTests } from "./coach/prompts";
 import { inPlainText } from "./coach/noteText";
 import { mostLogged, type TopSet } from "./mostLogged";
@@ -130,9 +131,9 @@ function News({ notes }: { notes: CoachNote[] }) {
   const waiting = [...edits, ...tests];
   const { measure } = useUnits();
   const note = newestFirst(notes)[0];
-  const text = waiting.length === 1 ? `${waiting[0]!.suggested_by} suggested ${edits.length ? "a routine edit" : "a test"}. You decide.`
+  const text = waiting.length === 1 ? `${theApp(waiting[0]!.suggested_by!, undefined, true)} suggested ${edits.length ? "a routine edit" : "a test"}. You decide.`
     : waiting.length ? `${waiting.length} suggestions wait for your decision.`
-      : note && isUnseen(notes, notesSeen()) ? `New note from ${note.author}: ${inPlainText(note.title, note.evidence, measure)}` : null;
+      : note && isUnseen(notes, notesSeen()) ? `New note from ${theApp(note.author, note.author_kind)}: ${quoted(inPlainText(note.title, note.evidence, measure))}` : null;
   return text && <p className="your-ai"><Link href="/coach"><span>{text}</span><Icon name="next" width={18} height={18} /></Link></p>;
 }
 

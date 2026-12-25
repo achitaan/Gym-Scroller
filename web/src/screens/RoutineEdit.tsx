@@ -4,6 +4,7 @@ import { invalidate, useAction, useResource } from "@/api/resource";
 import type { Experiment, RoutineProposal } from "@/contracts";
 import { Button, Notice, Sheet, useToast, useUnits } from "@/ui";
 import { plural } from "@/ui/words";
+import { testQuestion, theApp } from "./coach/appName";
 import { Suggested } from "./coach/Words";
 import { diffRoutine } from "./diff";
 import { Loaded } from "./shared";
@@ -25,7 +26,7 @@ function Flow({ experiment, onApplied, onClose }: { experiment: Experiment; onAp
   const chosen = picked ?? routines.data?.find((r) => r.exercises.some((e) => trainsLift.has(e.template_id)))?.id ?? null;
   const [proposal, setProposal] = useState<RoutineProposal | null>(null);
   const propose = useAction(async (routineId: string) => {
-    setProposal(await api.propose({ routine_id: routineId, changes: experiment.changes ?? [], reason: experiment.question, experiment_id: experiment.id }));
+    setProposal(await api.propose({ routine_id: routineId, changes: experiment.changes ?? [], reason: testQuestion(experiment), experiment_id: experiment.id }));
     invalidate("proposals");
   });
   if (proposal) {
@@ -99,7 +100,7 @@ export function ProposalReview({ proposal, onDone, onRefresh }: { proposal: Rout
       </div>
       {(proposal.changes ?? []).length > 0 && (
         <details className="why">
-          <summary><span>{proposal.suggested_by ? `What ${proposal.suggested_by} says about each edit` : "Reason for each edit"}</span></summary>
+          <summary><span>{proposal.suggested_by ? `What ${theApp(proposal.suggested_by)} says about each edit` : "Reason for each edit"}</span></summary>
           <ul className={proposal.suggested_by ? "bullets by" : "bullets"}>{proposal.changes.map((c, i) => <li key={i}>{c.rationale}</li>)}</ul>
         </details>
       )}

@@ -69,7 +69,7 @@ async function main(browser) {
   const get = (url) => page.evaluate((u) => fetch(`/api${u}`).then((r) => r.json()), url);
   const shoot = async (name) => { if (shots) { await page.waitForTimeout(500); await page.screenshot({ path: path.join(shots, `${name}.png`), fullPage: true }); } };
   const app = await aiApp();
-  let token;
+  let token, name;      // as the server keeps it: an app it does not know gets its address added
   const toAnotherSite = () => page.locator("main a[href*='claude.ai'], main a[href*='chatgpt.com']").count();
 
   try {
@@ -109,7 +109,7 @@ async function main(browser) {
 
     await step("refuse an app", async () => {
       await page.goto(app.url);
-      await page.getByRole("heading", { name: "Test app wants to connect" }).waitFor();
+      await page.getByRole("heading", { name: /^An app called “Test app.*” wants to connect$/ }).waitFor();
       await page.getByText("This comes from a program on this computer").waitFor();
       await page.getByText("Connect only if you just started this yourself in your own app.").waitFor();
       expect((await page.getByRole("navigation").count()) === 0, "a page without tabs");
@@ -160,7 +160,9 @@ async function main(browser) {
       token = access_token;
       expect(access_token && scope === "film training", `a token for both scopes, got ${scope}`);
       await page.goto(`${base}/coach`);
-      await page.getByRole("heading", { name: "Test app" }).waitFor();
+      name = (await get("/ai")).connections[0].app_name;
+      expect(name.startsWith("Test app"), `the name of the app, got ${name}`);
+      await page.getByRole("heading", { name: `“${name}”`, exact: true }).waitFor();
       await page.getByText("Sees your filmed sets and your training from Hevy.").waitFor();
       await shoot("coach-connected");
     });
@@ -187,14 +189,14 @@ async function main(browser) {
       await shoot("today-waiting");
       await page.goto(`${base}/coach`);
       await page.getByRole("heading", { name: "Waiting for your decision" }).waitFor();
-      expect((await page.getByText("Suggested by Test app").count()) === 2, "both suggestions with the name of the app");
+      expect((await page.getByText(`Suggested by the connected app “${name}”`).count()) === 2, "both suggestions with the name of the app");
       const text = await page.locator(".note blockquote p").evaluate((p) => {
         const seen = p.cloneNode(true);
         seen.querySelectorAll(".visually-hidden").forEach((x) => x.remove());
         return seen.textContent;
       });
       expect(/^It stopped at \d+%1 of the way up\.\n\nSecond line\.$/.test(text), `the measured value in the note, got ${text}`);
-      await page.getByText("Words by Test app, not checked by us. Figures from your films.").waitFor();
+      await page.getByText(`Words by the connected app “${name}”, not checked by us. Figures from your films. We never ask for a password, and it does not need one.`).waitFor();
       await page.locator(".fig").click();
       await page.locator(".note .lit:focus", { hasText: "Height of the slowest point" }).waitFor();
       await shoot("coach-full");
@@ -207,12 +209,12 @@ async function main(browser) {
       });
       await shoot("set-note");
       await page.goto(`${base}/tests`);
-      await page.getByText("Suggested by Test app").first().waitFor();
+      await page.getByText(`Suggested by the connected app “${name}”`).first().waitFor();
       await shoot("tests-suggested");
       const before = (await get("/experiments")).length;
       await page.goto(base);
       await page.getByRole("button", { name: "Look at the test" }).click();
-      await page.getByText("Suggested by Test app. Its reason, not checked by us:").waitFor();
+      await page.getByText(`Suggested by the connected app “${name}”. Its reason, not checked by us:`).waitFor();
       expect((await get("/experiments")).length === before, "Today to open the test that waits, not to add a copy");
       expect(!(await page.locator(".protocol").innerText()).includes("same place every time"), "the reason of the app apart from our plan");
       await shoot("test-suggested");
@@ -221,9 +223,10 @@ async function main(browser) {
       });
       await page.goto(`${base}/tests/${own.test_id}`);
       await page.getByText("“Slow lowering keeps the bar over the foot.”").waitFor();
+      await page.getByRole("heading", { level: 1, name: /: “Tempo squats”\?$/ }).waitFor();
       const plan = await page.locator(".protocol").innerText();
-      expect(plan.includes("Test app suggests this change.") && !plan.includes("over the foot"), "the reason of the app apart from our plan, in a test of its own change");
-      await page.getByText("The change is in the words of Test app, not checked by us.").waitFor();
+      expect(plan.includes("suggests this change.") && !plan.includes("over the foot"), "the reason of the app apart from our plan, in a test of its own change");
+      await page.getByText(`The change is in the words of the connected app “${name}”, not checked by us.`).waitFor();
       await shoot("test-own-change");
     });
 
@@ -254,6 +257,7 @@ async function main(browser) {
         await guest.goto(`${base}/connect-ai?problem=${code}`);
         await guest.getByRole("heading", { name: title }).waitFor();
         expect((await guest.getByRole("button").count()) === 0, "nothing to agree to");
+        expect(!/shared/i.test(await guest.locator("main").innerText()), "no word on what was shared, which this page cannot know");
       }
       await guest.getByRole("link", { name: "Open Coach in Second Attempt" }).click();
       await guest.getByRole("button", { name: /synthetic lifter/i }).waitFor();
@@ -262,9 +266,9 @@ async function main(browser) {
 
     await step("disconnect after a second question", async () => {
       await page.goto(`${base}/coach`);
-      await page.getByRole("button", { name: "Disconnect Test app" }).click();
+      await page.getByRole("button", { name: `Disconnect “${name}”` }).click();
       await page.getByRole("dialog").getByRole("button", { name: "Disconnect", exact: true }).click();
-      await page.getByText("Test app is disconnected.").waitFor();
+      await page.getByText(`The connected app “${name}” is disconnected.`).waitFor();
       expect((await get("/ai")).connections.length === 0, "nothing connected");
       await page.getByRole("heading", { name: /coached by what the camera saw/i }).waitFor();
     });
@@ -276,7 +280,7 @@ async function main(browser) {
       await guest.goto(`${guest.url()}&auth_error=access_denied`);        // how the server answers a failed sign-in with Hevy
       await guest.getByText("Hevy was not connected").waitFor();
       await guest.getByRole("button", { name: /synthetic lifter/i }).click();
-      await guest.getByRole("heading", { name: "Test app wants to connect" }).waitFor();
+      await guest.getByRole("heading", { name: /^An app called “Test app.*” wants to connect$/ }).waitFor();
       await guest.getByText("This data is synthetic").waitFor();
       expect((await guest.getByText("Hevy was not connected").count()) === 0, "the old failure gone after the choice");
       expect(new URL(guest.url()).pathname === "/connect-ai", "to stay on the page");

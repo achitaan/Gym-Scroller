@@ -7,7 +7,6 @@ import logging
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode, urlsplit
 
-import httpx
 import httpx2
 import pytest
 from cryptography.fernet import Fernet
@@ -37,7 +36,7 @@ from second_attempt.storage.models import (
 
 from ..fake_hevy import data
 from .ai_app import CHATGPT, CLAUDE, MCP_HEADERS, App, query
-from .conftest import make_settings, running
+from .conftest import Held, make_settings, running
 
 LOCAL = "http://localhost:43123/callback"
 RESOURCE = "http://localhost:8000/mcp"
@@ -135,7 +134,7 @@ async def test_the_sdk_client_signs_in_by_itself(harness, user):
                 Client(streamable_http_client(RESOURCE, http_client=http)) as mcp):
         for _ in range(2):
             result = json.loads((await mcp.call_tool("who", {})).content[0].text)
-            assert result["scopes"] == ["film"] and result["app_name"] == "Claude Code"
+            assert result["scopes"] == ["film"] and result["app_name"] == "Claude Code (this computer)"
             await auth.refresh()
     await auth.delete_tokens()              # tells us too
     assert await ai_rows(harness) == NOBODY
@@ -152,7 +151,7 @@ async def test_the_real_tools_answer_a_signed_in_app(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(("redirect", "kind"), [
-    (CLAUDE, "claude"), (CHATGPT, "chatgpt"),
+    (CLAUDE, "claude"), ("https://claude.com/api/mcp/auth_callback", "claude"), (CHATGPT, "chatgpt"),
     ("https://chatgpt.com/connector_platform_oauth_redirect", "chatgpt")])
 @pytest.mark.parametrize("method", ["none", "client_secret_post", "client_secret_basic"])
 async def test_claude_and_chatgpt(harness, user, redirect, kind, method):
@@ -181,7 +180,8 @@ async def test_claude_and_chatgpt(harness, user, redirect, kind, method):
     overview = (await user.get("/api/ai")).json()
     connection = overview["connections"][0]
     assert connection["id"] == who["connection_id"] and connection["last_used_at"]
-    assert (connection["app_name"], connection["shares_training"]) == ("Claude", kind == "claude")
+    name = {"claude": "Claude", "chatgpt": "ChatGPT"}[kind]         # whatever the app called itself
+    assert (connection["app_name"], connection["shares_training"]) == (name, kind == "claude")
     assert overview["server_url"] == RESOURCE and not overview["reachable"]
     assert overview["training_kinds"] == ["claude"]
 
@@ -332,7 +332,13 @@ async def test_dangerous_redirects_cannot_be_registered(harness, uris):
 
 @pytest.mark.parametrize(("sent", "shown"), [
     ("Claude\u202e\u0000\nedualC", "Claude edualC"), ("x" * 500, "x" * 80), (None, "Unnamed app"),
-    ("\u200b\u2066", "Unnamed app")])
+    ("\u200b\u2066", "Unnamed app"), ("... !", "Unnamed app"),
+    ("Second\u3164Attempt\u2800", "SecondAttempt"), ("\u3164\uffa0\u115f\u2800", "Unnamed app"),    # these look empty
+    ("C\u034fla\ufe0fude \u2800 (you)", "Claude (you)"),
+    ("\uff23laude \U0001d402\U0001d428\U0001d41d\U0001d41e", "Claude Code"),            # full width, mathematical
+    ("Cla\u0443de", "Unnamed app"), ("\u0421laude Code", "Unnamed app"),            # a Cyrillic letter among Latin ones
+    ("\u0422\u0440\u0435\u043d\u0435\u0440 AI", "\u0422\u0440\u0435\u043d\u0435\u0440 AI"),
+    ("Zoe\u0308 \u7ec3", "Zo\u00eb \u7ec3"), ("Z" + "\u0301\u0316\u0317\u0318" * 9, "\u0179\u0316\u0317")])
 async def test_an_app_cannot_break_the_page_with_its_name(harness, user, sent, shown):
     app = App(harness)
     await app.register(client_name=sent, logo_uri="https://evil.example/x.png", contacts=["x" * 10_000],
@@ -356,9 +362,30 @@ async def test_the_kind_comes_from_the_address_not_the_name(harness, user):
     assert (await user.post(f"/api/ai/requests/{request}/approve", json={})).status_code == 200
 
 
+@pytest.mark.parametrize(("address", "name", "asks_as", "known_as"), [
+    ("https://coach.example/cb", "Second Attempt", "Second Attempt", "Second Attempt (coach.example)"),
+    ("https://coach.example:8443/cb", "Claude", "Claude", "Claude (coach.example)"),
+    ("https://xn--e1awd7f.example/cb", None, "Unnamed app", "Unnamed app (xn--e1awd7f.example)"),
+    (f"https://{'a.' * 120}example/cb", "x" * 90, "x" * 80, f"{'x' * 80} (...{('a.' * 120 + 'example')[-100:]})"),
+    (LOCAL, "Claude Code", "Claude Code", "Claude Code (this computer)"),
+    ("http://127.0.0.1/cb", "You", "You", "You (this computer)"),
+    ("http://[::1]/cb", "You", "You", "You (this computer)"),
+    (CLAUDE, "Second Attempt", "Second Attempt", "Claude"), (CHATGPT, "You", "You", "ChatGPT")])
+async def test_an_unknown_app_is_always_named_with_its_address(harness, user, address, name, asks_as, known_as):
+    app = App(harness, address)
+    await app.register(client_name=name)
+    request = await app.ask(user)
+    asked = (await user.get(f"/api/ai/requests/{request}")).json()
+    assert asked["app_name"] == asks_as and address.startswith(f"{urlsplit(address).scheme}://{asked['returns_to']}")
+    await user.post(f"/api/ai/requests/{request}/approve", json={})
+    [connection] = (await user.get("/api/ai")).json()["connections"]
+    assert connection["app_name"] == known_as and len(known_as) <= 200          # as much as a test or an edit can store
+
+
 VENDOR_PAGES = [
-    "https://claude.com/api/mcp/auth_callback", "https://claude.com/redirect/https://evil.example/cb",
-    "https://claude.ai/redirect", "https://claude.ai:8443/api/mcp/auth_callback", f"{CLAUDE}/", f"{CLAUDE}?to=x",
+    "https://claude.com/redirect/https://evil.example/cb", "https://claude.com/api/mcp/auth_callback/",
+    "https://platform.claude.com/api/mcp/auth_callback", "https://claude.ai/redirect",
+    "https://claude.ai:8443/api/mcp/auth_callback", f"{CLAUDE}/", f"{CLAUDE}?to=x",
     "https://claude.ai./api/mcp/auth_callback", "https://www.claude.ai/api/mcp/auth_callback",
     "https://chatgpt.com/", f"{CHATGPT}/more", f"{CHATGPT}?x=1", "https://chatgpt.com/connector/oauth/",
     "https://chatgpt.com/connector/oauth/a%2Fb", "https://chat.openai.com/connector/oauth/abc",
@@ -726,23 +753,6 @@ async def test_large_bodies_are_refused(harness, user):
         assert (await app.http.post(path, content=b"x" * 60_000, headers=sent)).status_code in (400, 401), path
 
 
-class Held:
-    """A request whose body stops in the middle until `finish`."""
-
-    def __init__(self, http, path: str, body: bytes, headers: dict):
-        self._go, self._body = asyncio.Event(), body
-        self.answer = asyncio.create_task(http.post(path, content=self._parts(), headers=headers))
-
-    async def _parts(self):
-        yield self._body[:5]
-        await self._go.wait()
-        yield self._body[5:]
-
-    async def finish(self) -> httpx.Response:
-        self._go.set()
-        return await asyncio.wait_for(self.answer, 10)
-
-
 def held_call(app: App, tool: str = "who", **arguments) -> Held:
     return Held(app.http, "/mcp", json.dumps({
         "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}}).encode(),
@@ -751,7 +761,7 @@ def held_call(app: App, tool: str = "who", **arguments) -> Held:
 
 async def test_a_body_that_never_ends_is_given_up(harness, user, monkeypatch):
     app = await App(harness).connect(user)
-    monkeypatch.setattr("second_attempt.security.BODY_GRACE_S", 0.1)
+    monkeypatch.setattr("second_attempt.security.BODY_PATIENCE_S", 0.1)
     form = {"content-type": "application/x-www-form-urlencoded"}
     held = [held_call(app), *(Held(app.http, path, b"client_id=" + b"x" * 100, form)
                               for path in ("/token", "/register", "/revoke", "/api/meet/plan"))]
@@ -854,15 +864,74 @@ async def test_only_unused_registrations_are_forgotten(harness, user):
     assert (unknown.status_code, unknown.json()["error"]) == (401, "invalid_client")        # Claude registers again
 
 
-async def test_old_registrations_make_room_for_new_ones(harness, user, monkeypatch):
+def from_network(harness, address: str, redirect: str = CLAUDE) -> App:
+    app = App(harness, redirect)
+    app.http.headers["x-forwarded-for"] = address
+    return app
+
+
+async def registered(harness, app: App) -> bool:
+    async with harness.services.sessions() as db:
+        return await db.get(AiClientRow, app.info["client_id"]) is not None
+
+
+async def test_a_flood_of_registrations_only_pushes_itself_out(harness, user, monkeypatch):
+    monkeypatch.setattr("second_attempt.storage.repo.MAX_UNUSED_CLIENTS", 5)
+    connected, deciding = await App(harness).connect(user), App(harness)
+    request = await deciding.ask(user)
+    honest = [from_network(harness, address) for address in ("203.0.113.1", "2001:db8:a::1")]
+    for app in honest:
+        await app.register()
+    flood = [from_network(harness, address) for n in range(4) for address in (
+        f"198.51.100.{n}", f"2001:db8:bad:{n}::1", f"::ffff:192.0.2.{n}")]
+    for app in flood:
+        assert (await app.register()).status_code == 201
+    assert [await registered(harness, app) for app in (connected, deciding, *honest)] == [True] * 4
+    kept = [app for app in flood if await registered(harness, app)]
+    assert len(kept) == 3 and kept == flood[-3:]            # the oldest of the network with the most
+    answer = await user.post(f"/api/ai/requests/{request}/approve", json={})
+    assert (await deciding.redeem(query(answer.json()["redirect_to"])["code"])).status_code == 200
+    assert (await connected.refresh()).status_code == 200
+
+
+async def test_one_network_has_a_share_of_the_registrations(harness, user, monkeypatch):
+    monkeypatch.setattr("second_attempt.storage.repo.MAX_PER_NETWORK", 3)
+    apps = [from_network(harness, f"2001:db8:bad:{n}::1") for n in range(6)]
+    connected, *others = apps
+    await connected.connect(user)
+    for app in others:
+        assert (await app.register()).status_code == 201
+    assert [await registered(harness, app) for app in apps] == [True, False, False, True, True, True]
+    for app in others[2:]:
+        await app.ask(user)
+    late = from_network(harness, "2001:db8:bad:ffff::1")
+    refused = await late.register()                         # nothing left that could go
+    assert refused.status_code == 400 and "Try again in ten minutes" in refused.json()["error_description"]
+    assert [await registered(harness, app) for app in others[2:]] == [True] * 3
+    assert (await from_network(harness, "2001:db8:c::1").register()).status_code == 201
+    await change(harness, update(AiRequestRow).values(expires_at=datetime.now(UTC)))
+    assert (await late.register()).status_code == 201       # nobody decides on those any more
+
+
+async def test_a_flood_from_many_networks_pushes_out_the_oldest(harness, monkeypatch):
     monkeypatch.setattr("second_attempt.storage.repo.MAX_UNUSED_CLIENTS", 3)
-    connected = await App(harness).connect(user)
-    apps = [App(harness, "https://coach.example/cb") for _ in range(5)]
+    apps = [from_network(harness, f"2001:db8:{n:x}::1") for n in range(9, 0, -1)]
     for app in apps:
         await app.register()
-    codes = [(await app.authorize(user)).status_code for app in apps]
-    assert codes == [400, 400, 302, 302, 302]
-    assert (await connected.refresh()).status_code == 200
+    assert [await registered(harness, app) for app in apps] == [False] * 6 + [True] * 3
+    async with harness.services.sessions() as db:
+        kept = (await db.scalars(select(AiClientRow.network))).all()
+    assert len(set(kept)) == 3 and not any("2001" in network for network in kept)       # a hash, not an address
+
+
+async def test_a_connected_app_does_not_tell_where_it_was_registered(harness, user):
+    app = App(harness)
+    await app.register()
+    async with harness.services.sessions() as db:
+        assert await db.scalar(select(AiClientRow.network))
+    await app.connect(user)
+    async with harness.services.sessions() as db:
+        assert await db.scalar(select(AiClientRow.network)) == ""
 
 
 async def test_a_stranger_cannot_use_up_the_registrations_of_claude(harness, user):

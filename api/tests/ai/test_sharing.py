@@ -5,12 +5,15 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from second_attempt.ai.call import Call
 from second_attempt.ai.facts import camera_only
+from second_attempt.analysis.comparison import compare
 from second_attempt.analysis.failure import explain
-from second_attempt.contracts import FailurePattern, Lift, LoggedSet, SimilarSet
+from second_attempt.contracts import FailurePattern, Lift, LoggedSet, RoutineChange, SimilarSet
+from second_attempt.intelligence import experiments
 
 from ..fake_hevy import data
-from .conftest import ALL, FILM, filmed
+from .conftest import ALL, FILM, SET, filmed
 
 # Weights nobody would type by chance: 181.85 kg is 401 lb, 187.35 kg is 413 lb, 191.85 kg is 423 lb.
 LOGGED, LINKED, OTHER, TYPED = 181.85, 187.35, 191.85, 142.6
@@ -114,7 +117,7 @@ async def test_film_only_never_shows_anything_from_hevy(seeded, kind):
                         {"call_id": "nope", "chance": 0.8, "reason": "It looks close to recent sets."}],
         "suggest_routine_change": [{"routine_id": "sentinel-routine", "reason": "Fewer sets this week", "edits": [
             {"kind": "remove_set", "template_id": data.SQUAT, "exercise_index": 0, "set_index": 2, "why": "Less"}]}]}
-    async with seeded.ai(scopes, kind=kind) as ai:
+    async with seeded.ai(scopes, kind=kind, connection="film") as ai:
         tools = (await ai.client.list_tools()).tools
         assert calls.keys() == {t.name for t in tools}
         answers = {}
@@ -145,6 +148,72 @@ async def test_film_only_never_shows_anything_from_hevy(seeded, kind):
         for answer in answers[name]:
             assert answer.is_error and "not shared with you" in answer.content[0].text
     assert seeded.harness.hevy.requests == []
+
+
+async def test_an_app_is_known_by_its_connection_and_not_by_its_name(demo):
+    """A film-only app that calls itself Claude next to the real one. With a short log, tests are measured on film."""
+    async with demo.repo() as repo:
+        await repo.delete_workouts([w.id for w in (await repo.workouts())[4:]])
+    change = {"label": "Fewer squats on your Upper Lower B day", "instruction": "Do 3 sets of 3 at RPE 7."}
+    same = {"set_id": "demo-analysis", "why": WHY}
+    async with demo.ai(ALL, connection="real") as real:
+        seen = await real.read("suggest_test", **same, change=change)
+        assert seen["measured_by"] == "Speed at the sticking point"
+        ours = await real.read("suggest_test", **same)
+        await real.note("The bar was slow.", f"{SET}/finding", title="Upper Lower B")
+        assert len((await real.read("overview"))["waiting_for_the_user"]) == 2
+    async with demo.ai(FILM, connection="stranger") as other:
+        overview = await other.read("overview")
+        assert overview["waiting_for_the_user"] == [] and overview["notes"] == "Notes left here by you: 0."
+        mine = await other.read("suggest_test", **same)
+        assert mine["warnings"] == [] and "already_waiting" not in mine
+        assert mine["test_id"] != ours["test_id"] and mine["stored"].startswith("Suggested")
+        again = await other.read("suggest_test", **same)
+        assert again["test_id"] == mine["test_id"] and "already suggested" in again["stored"]
+        assert len((await other.read("overview"))["waiting_for_the_user"]) == 1
+        assert "Upper Lower" not in "".join(other.wire)
+    stored = {e["id"]: e["connection_id"] for e in (await demo.browser.get("/api/experiments")).json()}
+    assert (stored[ours["test_id"]], stored[mine["test_id"]]) == ("real", "stranger")
+
+
+def test_its_own_test_is_still_hidden_when_the_log_is_in_it():
+    asked = Call(None, "Claude", "claude", "c1", training=False)
+    seen = experiments.design(filmed(), None, [], datetime.now(UTC), "t").model_copy(update={
+        "suggested_by": "Claude", "connection_id": "c1"})
+    assert asked.own_film_test(seen)
+    change = RoutineChange(kind="add_set", rationale="More")
+    for update in ({"metric": "e1rm"}, {"changes": [change]}, {"pattern": FailurePattern.load_jump},
+                   {"connection_id": "c2"}, {"connection_id": None}):
+        assert not asked.own_film_test(seen.model_copy(update=update)), update
+    assert not Call(None, "Claude", "claude", "", training=False).own(seen.model_copy(update={"connection_id": ""}))
+
+
+@pytest.mark.parametrize("rep", [1, 4])     # one that was made, one that was missed
+async def test_a_reference_of_another_clip_does_not_tell_the_load(lifter, rep):
+    """It is picked for its load. A set with one and a set without one must look the same."""
+    source = filmed()
+    alone = [r for r in source.reps if r.index == rep]
+    with_reference = compare(source.trajectory, alone, source)
+    assert "kg" in with_reference.reference_label
+    if rep == 4:
+        assert with_reference.diverges_at.value is not None         # it would show in the finding too
+    async with lifter.repo() as repo:
+        for name, comparison in (("near", with_reference), ("far", None)):
+            failure = explain(source.lift, source.trajectory, alone, source.metrics, comparison, LINKED, [])
+            await repo.save_analysis(source.model_copy(update={
+                "id": name, "reps": alone, "comparison": comparison, "failure": failure, "load_kg": LINKED,
+                "linked_workout_id": "w0000", "is_demo": False}))
+    async with lifter.ai(FILM) as ai:
+        near, far = [str(await ai.read("get_filmed_set", set_id=name)).replace(name, "ID") for name in ("near", "far")]
+        assert near == far and "A rep of another video is found by its load" in near and "comparison/" not in near
+        listed = {line.pop("set_id"): line for line in (await ai.read("list_filmed_sets"))["sets"]}
+        assert listed["near"] == listed["far"] and "reference" not in listed["near"]["finding"]
+        for ref in ("comparison/summary", "comparison/diverges_at"):
+            near, far = [(await ai.no_note("The bar was slow.", f"set:{name}/{ref}")).replace(name, "ID")
+                         for name in ("near", "far")]
+            assert near == far and "There is no" in near
+    async with lifter.ai(ALL) as ai:            # with the log shared it is all there
+        assert "kg" in (await ai.read("get_filmed_set", set_id="near"))["comparison"]["reference"]
 
 
 @pytest.mark.parametrize(("kind", "scopes", "says"), [

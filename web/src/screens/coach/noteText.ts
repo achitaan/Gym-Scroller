@@ -1,5 +1,6 @@
-import type { Evidence } from "@/contracts";
+import type { CoachNote, Evidence } from "@/contracts";
 import type { ShownMeasure } from "@/ui/units";
+import { theApp } from "./appName";
 
 /**
  * An AI app may not type a figure. It writes {1} for the first piece of evidence, {2} for the second, and the app puts in
@@ -27,8 +28,8 @@ export const inPlainText = (text: string, evidence: Evidence[], format: Format) 
     return shown ? `${shown.value} ${shown.unit}` : NOT_AVAILABLE;
   }).join("");
 
-/** Who wrote what. "Films" only when nothing came from the log. */
-export function origin(author: string, evidence: Evidence[]): string {
+/** Who wrote what. "Films" only when nothing came from the log. An app we do not know could ask for a password in our name. */
+export function origin({ author, author_kind, evidence }: Pick<CoachNote, "author" | "author_kind" | "evidence">): string {
   const from = !evidence.length ? "It names no figure from your data." : evidence.every((e) => e.source === "video") ? "Figures from your films." : "Figures from your data.";
-  return `Words by ${author}, not checked by us. ${from}`;
+  return `Words by ${theApp(author, author_kind)}, not checked by us. ${from}${author_kind === "other" ? " We never ask for a password, and it does not need one." : ""}`;
 }

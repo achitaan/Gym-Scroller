@@ -7,7 +7,7 @@ import type { PlateSeed, TrackProgress } from "@/vision";
 import { OUTCOME_LABEL, OutcomeMark } from "@/viz/VelocityTrace";
 import { saveClip } from "./clips";
 import { MIN_SCALE_SCORE, PlateMarker } from "./PlateMarker";
-import { setLinks } from "./setLinks";
+import { type BarWeight, setLinks, weightFrom, weightOn } from "./setLinks";
 import "./film.css";
 
 const LIFTS: { value: Lift; label: string }[] = [{ value: "squat", label: "Squat" }, { value: "bench", label: "Bench" }, { value: "deadlift", label: "Deadlift" }];
@@ -134,7 +134,7 @@ function Mark({ file, onDiscard }: { file: File; onDiscard: () => void }) {
   const [downloadMb, setDownloadMb] = useState<number | null>(null);   // null: the detector is already on this phone
   const [trim, setTrim] = useState<{ start: number; end: number } | null>(null);
   const [lift, setLift] = useState<Lift>("squat");
-  const [loadKg, setLoadKg] = useState<number | null>(null);
+  const [barWeight, setBarWeight] = useState<BarWeight>({ kg: null, from: null });
   const [plate, setPlate] = useState<PlateChoice>("standard");
   const [plateCm, setPlateCm] = useState<number | null>(null);
   const [linkKey, setLinkKey] = useState("");
@@ -148,6 +148,8 @@ function Mark({ file, onDiscard }: { file: File; onDiscard: () => void }) {
   const workouts = useResource("workouts:film", () => api.workouts(30));
   const templates = useResource("templates", api.templates);
   const links = useMemo(() => setLinks(workouts.data ?? [], templates.data ?? [], lift), [workouts.data, templates.data, lift]);
+  const link = links.find((l) => l.key === linkKey);
+  const loadKg = weightOn(barWeight, link);
 
   useEffect(() => {
     const u = URL.createObjectURL(file);
@@ -249,7 +251,6 @@ function Mark({ file, onDiscard }: { file: File; onDiscard: () => void }) {
       }
       sending = true;
       setJob({ stage: "sending" });
-      const link = links.find((l) => l.key === linkKey);
       const result = await api.analyse({
         tracked: kept.current.tracked, load_kg: loadKg, linked_workout_id: link?.workoutId ?? null, linked_exercise_index: link?.exerciseIndex ?? null, linked_set_index: link?.setIndex ?? null,
       });
@@ -270,8 +271,7 @@ function Mark({ file, onDiscard }: { file: File; onDiscard: () => void }) {
   const working = job.stage !== "setup";
   const pickLink = (key: string) => {
     setLinkKey(key);
-    const w = links.find((l) => l.key === key)?.weightKg;
-    if (w != null) setLoadKg(w);
+    setBarWeight(weightFrom(links.find((l) => l.key === key), barWeight));
   };
 
   return (
@@ -365,7 +365,7 @@ function Mark({ file, onDiscard }: { file: File; onDiscard: () => void }) {
                 </select>
               </label>
             )}
-            <NumberField label="Weight on the bar, bar included" unit={weightUnit} value={loadKg == null ? null : Number(toDisplay(loadKg).toFixed(2))} onChange={(v) => setLoadKg(v == null ? null : toKg(v))} max={700} />
+            <NumberField label="Weight on the bar, bar included" unit={weightUnit} value={loadKg == null ? null : Number(toDisplay(loadKg).toFixed(2))} onChange={(v) => setBarWeight({ kg: v == null ? null : toKg(v), from: null })} max={700} />
             <div className="field">
               <span className="field-label">Diameter of the biggest plate</span>
               <Segmented block label="Diameter of the biggest plate" value={plate} options={[{ value: "standard", label: "45 cm" }, { value: "other", label: "Other" }, { value: "unknown", label: "Not sure" }]} onChange={setPlate} />

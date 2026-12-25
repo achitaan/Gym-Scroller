@@ -179,7 +179,7 @@ def _from_experiments(
                     "read_result",
                     f"Your {name} test has all its sessions.",
                     f"Read your {name} test result",
-                    f"{exp.question} Your sessions can now answer that, or tell you they cannot.",
+                    "Your sessions can now say whether the change helped, or that it is too close to call.",
                     "experiment",
                     0.95,
                     [counted],

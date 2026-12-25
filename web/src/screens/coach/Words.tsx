@@ -1,5 +1,6 @@
 import type { Evidence } from "@/contracts";
 import { useUnits } from "@/ui";
+import { quoted, theApp } from "./appName";
 import { figure, NOT_AVAILABLE, partsOf } from "./noteText";
 
 /** Text by an AI app with the measured figures put in. Each figure carries the number of its row in the evidence below. */
@@ -21,8 +22,8 @@ export function Words({ text, evidence, onFigure }: { text: string; evidence: Ev
 export function Suggested({ by, reason }: { by: string; reason?: string | null }) {
   return (
     <div className="by">
-      <p>Suggested by {by}{reason && ". Its reason, not checked by us:"}</p>
-      {reason && <p dir="auto">“{reason}”</p>}
+      <p>Suggested by {theApp(by)}{reason && ". Its reason, not checked by us:"}</p>
+      {reason && <p dir="auto">{quoted(reason)}</p>}
     </div>
   );
 }

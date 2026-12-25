@@ -7,6 +7,7 @@ import { shortDate } from "@/ui/dates";
 import { Plates, platesPerSide } from "@/ui/Plates";
 import { LIFT_NAME, percent } from "@/ui/words";
 import { AskButtons } from "../coach/Ask";
+import { quoted } from "../coach/appName";
 import { NumberInput } from "./Number";
 import { Ends, Mark, Scale } from "./Scale";
 import { callPrompt, key, list, nameOf } from "./words";
@@ -97,7 +98,7 @@ function Said({ guess }: { guess: CallGuess }) {
       <h4><Mark by={guess.caller.by} />{nameOf(guess.caller)}</h4>
       <p className="num call-said">{percent(guess.p_make)}</p>
       {max && guess.needs_kg != null && <p className="muted small">This set asks for a max of about {weight(guess.needs_kg)}. Yours is estimated at {max.value} ±{max.sigma} {max.unit}.</p>}
-      {guess.reason && (guess.caller.by === "ai" ? <blockquote className="by">{guess.reason}</blockquote> : <p className="quiet">{guess.reason}</p>)}
+      {guess.reason && (guess.caller.by === "ai" ? <blockquote className="by">{quoted(guess.reason)}</blockquote> : <p className="quiet">{guess.reason}</p>)}
     </li>
   );
 }

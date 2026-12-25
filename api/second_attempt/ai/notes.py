@@ -14,7 +14,7 @@ from .figures import show
 from .views import NoteStored, StoredEvidence
 from .words import checked, filled, markers
 
-MAX_NOTES = 50              # per user; the page lists them all
+MAX_NOTES, MAX_NOTES_ALL = 50, 150          # per connection and per user; the page lists them all
 MAX_REFS = 12
 
 
@@ -109,17 +109,15 @@ async def leave_note(call: Call, daily: Quota, title: str, body: str, refs: list
         notes = await call.repo.notes()
         if replaces:
             old = next((n for n in notes if n.id == replaces.strip()), None)
-            if old is None or old.connection_id != call.connection_id:
+            if old is None or not call.own(old):
                 raise AppError(404, "not_found", "Nothing was saved. You have no note with this id. Leave out replaces "
                                                  "to write a new one.")
             notes.remove(old)
             note.id = old.id
-        same = next((n for n in notes if (n.author, n.title, n.body, n.evidence) == (
-            note.author, title, body, evidence)), None)
+        same = next((n for n in notes if call.own(n) and (n.title, n.body, n.evidence) == (title, body, evidence)),
+                    None)
         if same is None:
-            if len(notes) >= MAX_NOTES:
-                raise AppError(409, "too_many", f"Nothing was saved. There are already {MAX_NOTES} notes. The user can "
-                                                f"delete some on the Coach page: {call.coach_page}")
+            call.need_room(notes, MAX_NOTES, MAX_NOTES_ALL, "notes", "delete some")
             if not daily.allow(call.connection_id):
                 raise AppError(429, "too_many", f"Nothing was saved. This app can leave {daily.limit} notes a day. "
                                                 "Tell the user in the chat instead.")
