@@ -14,6 +14,35 @@ CAMERA_DRIFT_FRACTION = 0.10  # of torso length (~5 cm): more than a planted foo
 OFF_AXIS_FRACTION = 0.45      # shoulder separation over torso length; about 0 side-on, about 0.75 from the front
 
 
+# Shoulder to hip in metres. Adults are about 0.45 to 0.60; the margin allows for a plate that is closer to the
+# camera than the body, and for foreshortening.
+PLAUSIBLE_TORSO_M = (0.25, 0.75)
+MAX_PLAUSIBLE_ROM_M = {Lift.squat: 1.0, Lift.bench: 0.7, Lift.deadlift: 0.95}   # beyond very tall lifters
+
+
+def torso_pixels(tracked: TrackedSet) -> float | None:
+    posed = [f.pose for f in tracked.frames if f.pose and len(f.pose) == 33]
+    lengths = [np.hypot((p[11].x + p[12].x - p[23].x - p[24].x) / 2, (p[11].y + p[12].y - p[23].y - p[24].y) / 2)
+               for p in posed if min(p[i].score for i in (11, 12, 23, 24)) >= MIN_LANDMARK_SCORE]
+    return float(np.percentile(lengths, 90)) if len(lengths) >= 10 else None
+
+
+def scale_problem(tracked: TrackedSet, reps: list[Rep]) -> QualityIssue | None:
+    """A ring drawn on the hub instead of the rim gives a confident but wrong scale. Bodies have known sizes."""
+    k = tracked.calibration.metres_per_pixel
+    if tracked.calibration.method == "none" or not k:
+        return None
+    torso = torso_pixels(tracked)
+    odd_body = torso is not None and not PLAUSIBLE_TORSO_M[0] <= torso * k <= PLAUSIBLE_TORSO_M[1]
+    odd_rom = any((r.rom.value or 0) > MAX_PLAUSIBLE_ROM_M[tracked.lift] for r in reps)
+    if not (odd_body or odd_rom):
+        return None
+    return QualityIssue(code="scale_implausible", severity="warn", message=(
+        "The plate size you marked would make you or your range of motion an impossible size, so speeds in m/s are "
+        "hidden. Film it again or re-mark the plate: the ring belongs on the outer edge, not the hub, and the plate "
+        "diameter must match."))
+
+
 def find_issues(tracked: TrackedSet, reps: list[Rep]) -> list[QualityIssue]:
     issues: list[QualityIssue] = []
 

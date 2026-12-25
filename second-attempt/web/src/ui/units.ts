@@ -45,13 +45,19 @@ export function displayUnit(si: string, system: UnitSystem): { k: number; unit: 
   return { k, unit, digits };
 }
 
+/** "0.00" would read as certainty, so a small sigma is shown as below the last printed digit. */
+const shownSigma = (sigma: number, digits: number) => {
+  const last = 10 ** -digits;
+  return sigma < last / 2 ? `<${fixed(last, digits)}` : fixed(sigma, digits);
+};
+
 /** SI value to what the reader sees. Precision follows the uncertainty the instrument can support. */
 export function formatMeasure(m: Measure, system: UnitSystem): ShownMeasure | null {
   if (m.value == null) return null;
   const { k, unit, digits } = displayUnit(m.unit, system);
   return {
     value: fixed(m.value * k, digits),
-    sigma: m.sigma != null ? fixed(Math.abs(m.sigma * k), digits) : null,
+    sigma: m.sigma != null ? shownSigma(Math.abs(m.sigma * k), digits) : null,
     unit,
   };
 }
