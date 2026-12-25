@@ -6,6 +6,8 @@ from dataclasses import dataclass
 import numpy as np
 
 HALF_WINDOW_S = 0.18        # half width of the local cubic; short enough to keep a 0.25 s sticking dip
+CLEAN_NOISE = 0.005         # noise as a share of the travel at which HALF_WINDOW_S is right (1 px in 200)
+MAX_WIDENING = 1.6          # beyond 0.29 s a sticking dip would be smoothed away
 MIN_WINDOW_SAMPLES = 6      # a cubic has 4 unknowns; fewer than 6 samples leaves nothing to average
 MAX_BRIDGE_S = 0.35         # longer gaps can hide a whole sticking region, so they are never bridged
 OUTLIER_MAD = 6.0           # Hampel threshold; far beyond Gaussian noise, catches tracker jumps only
@@ -53,16 +55,23 @@ class LocalFit:
     velocity_gain: np.ndarray    # same for ``velocity``
 
 
-def local_cubic(t: np.ndarray, y: np.ndarray, grid: np.ndarray) -> LocalFit:
+def half_window(noise: float, travel: float) -> float:
+    """Noisier tracks get a wider window. 2/11 is the exponent that balances noise against bias for the slope of a
+    local cubic: the variance falls with h^3 while the squared bias grows with h^8."""
+    share = noise / max(travel, 1e-9)
+    return HALF_WINDOW_S * float(np.clip((share / CLEAN_NOISE) ** (2 / 11), 1.0, MAX_WIDENING))
+
+
+def local_cubic(t: np.ndarray, y: np.ndarray, grid: np.ndarray, half_s: float = HALF_WINDOW_S) -> LocalFit:
     """Savitzky-Golay generalised to irregular timestamps.
 
     A cubic is fitted by least squares around every grid time. The window widens where samples are missing, and
     the covariance of each fit says how much the noise is amplified there. ``y`` is (samples, channels).
     """
     dt = float(np.median(np.diff(t)))
-    wanted = max(MIN_WINDOW_SAMPLES, int(0.7 * 2 * HALF_WINDOW_S / dt))
+    wanted = max(MIN_WINDOW_SAMPLES, int(0.7 * 2 * half_s / dt))
     wanted = min(wanted, t.size)
-    half = np.full(grid.size, HALF_WINDOW_S)
+    half = np.full(grid.size, half_s)
     for _ in range(12):
         lo, hi = np.searchsorted(t, grid - half), np.searchsorted(t, grid + half, side="right")
         thin = hi - lo < wanted

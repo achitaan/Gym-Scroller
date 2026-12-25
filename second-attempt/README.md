@@ -50,6 +50,12 @@ cd api && ../.venv/bin/pip install -e ".[vision,dev]" && ../.venv/bin/pytest
 cd web && npm test
 ```
 
+With the server running, walk the whole loop in a browser (needs Playwright):
+
+```bash
+node web/e2e/smoke.cjs http://localhost:8000
+```
+
 ## Read more
 
 - [Architecture, interfaces and data rules](docs/ARCHITECTURE.md)

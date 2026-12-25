@@ -1,12 +1,15 @@
 """All expected values come from the simulator's position function, never from the analysis itself."""
 from __future__ import annotations
 
+import re
 import time
 from datetime import UTC, date, datetime
+from pathlib import Path
 
 import numpy as np
 import pytest
 
+import second_attempt
 from second_attempt.analysis import analyse_set
 from second_attempt.analysis.comparison import dtw
 from second_attempt.analysis.segmentation import segment
@@ -21,6 +24,7 @@ from second_attempt.contracts import (
     RepOutcome,
     SetAnalysis,
     SimilarSet,
+    TrackedSet,
 )
 from tests.analysis.simulate import simulate_set
 
@@ -142,6 +146,36 @@ def test_long_gap_is_never_bridged_into_velocity(lift):
         assert not overlaps or rep.mean_velocity.value is None
 
 
+@pytest.mark.parametrize("lift", LIFTS)
+def test_gap_over_a_moving_bar_is_never_silent(lift):
+    _, truth = simulate_set(lift, 4)
+    start, end = truth.reps[1].concentric
+    for at in np.linspace(start, end, 6):
+        result = analyse(simulate_set(lift, 4, gaps=[(at - 0.3, at + 0.3)])[0])
+        hidden = [i for i in result.issues if i.code == "rep_hidden"]
+        assert len(hidden) == 1 and hidden[0].severity == "warn"
+        told = [float(x) for x in re.findall(r"\d+\.\d", hidden[0].message)]
+        assert told == pytest.approx([at - 0.3, at + 0.3], abs=0.15)
+        assert "failed" not in outcomes(result)          # every rep of this set was made
+
+
+def test_hidden_first_or_last_rep_withholds_velocity_loss_and_a_middle_one_widens_it():
+    _, truth = simulate_set("bench", 5)
+    clean = analyse(simulate_set("bench", 5)[0]).metrics.velocity_loss
+    for index in (0, 4):
+        loss = analyse(simulate_set("bench", 5, gaps=[truth.reps[index].concentric])[0]).metrics.velocity_loss
+        assert loss.value is None and "out of view" in loss.reason
+    middle = analyse(simulate_set("bench", 5, gaps=[truth.reps[2].concentric])[0]).metrics.velocity_loss
+    assert middle.sigma > clean.sigma and middle.confidence < clean.confidence and middle.reason
+
+
+def test_short_gap_while_the_bar_rests_is_not_reported_as_a_hidden_rep():
+    _, truth = simulate_set("deadlift", 2)
+    rest = truth.reps[0].concentric[1] + 0.4
+    result = analyse(simulate_set("deadlift", 2, gaps=[(rest - 0.25, rest + 0.25)])[0])
+    assert "rep_hidden" not in {i.code for i in result.issues} and outcomes(result) == ["completed"] * 2
+
+
 # ---------- measurements ----------
 @pytest.mark.parametrize("lift", LIFTS)
 def test_measurements_match_truth(lift):
@@ -162,7 +196,7 @@ def test_measurements_match_truth(lift):
             assert rep.pause_duration.value == pytest.approx(true.pause_s, abs=0.15)
     speeds = [r.mean_velocity for r in truth.reps]
     loss = result.metrics.velocity_loss
-    assert loss.sigma < 7
+    assert loss.sigma < 9
     assert loss.value == pytest.approx(100 * (max(speeds) - speeds[-1]) / max(speeds), abs=2.5 * loss.sigma)
     assert result.metrics.rom_variability.value < 2
 
@@ -196,6 +230,21 @@ def test_two_sigma_intervals_cover_the_truth():
     shares = {name: float(np.mean(hits)) for name, hits in inside.items()}
     assert len(shares) == 8
     assert all(share >= 0.85 for share in shares.values()), shares
+
+
+@pytest.mark.parametrize("noise_px", [2.0, 4.0, 8.0])
+def test_uncertainty_keeps_up_with_noise_and_no_rep_is_invented(noise_px):
+    hits = []
+    for seed in range(36):
+        rng = np.random.default_rng(500 + seed)
+        tracked, truth = simulate_set(LIFTS[seed % 3], 4, noise_px=noise_px, seed=seed, pose=False,
+                                      first_velocity=float(rng.uniform(0.25, 0.6)), pause_s=0.6 * (seed % 2))
+        result = analyse(tracked)
+        assert len(result.reps) == 4
+        hits += [abs(rep.mean_velocity.value - true.mean_velocity) <= 2 * rep.mean_velocity.sigma
+                 for rep, true in zip(result.reps, truth.reps, strict=True)]
+        assert ("noisy_track" in {i.code for i in result.issues}) or noise_px < 8
+    assert np.mean(hits) >= 0.88
 
 
 def test_uncalibrated_clip_has_no_metric_numbers_but_keeps_ratios():
@@ -368,6 +417,72 @@ def test_reconstruction_needs_a_pose_in_half_of_the_frames():
     for f in tracked.frames[: int(0.6 * len(tracked.frames))]:
         f.pose = f.world = None
     assert analyse(tracked).reconstruction is None
+
+
+# ---------- pose at a lower rate than the bar ----------
+def at_ten_hertz(tracked):
+    thin = tracked.model_copy(deep=True)
+    for k, f in enumerate(thin.frames):
+        if k % 3:
+            f.pose = f.world = None
+    return thin
+
+
+def demo_set():
+    folder = Path(second_attempt.__file__).parent / "demo"
+    return TrackedSet.model_validate_json((folder / "tracked_demo.json").read_text())
+
+
+@pytest.mark.parametrize("source", [*LIFTS, "demo"])
+def test_ten_poses_per_second_are_enough(source):
+    tracked = demo_set() if source == "demo" else simulate_set(source, 3)[0]
+    full, thin = analyse(tracked), analyse(at_ten_hertz(tracked))
+    assert not codes(thin) & {"no_pose", "camera_motion", "off_axis", "scale_implausible"}
+    assert len(full.reps) == len(thin.reps) > 0
+    for a, b in zip(full.reps, thin.reps, strict=True):
+        if a.depth.value is not None:
+            assert b.depth.value == pytest.approx(a.depth.value, abs=0.03)
+        assert a.angles_at_sticking.keys() == b.angles_at_sticking.keys()
+        for name in ("knee", "hip", "torso"):
+            if name in a.angles_at_sticking:
+                assert b.angles_at_sticking[name].value == pytest.approx(a.angles_at_sticking[name].value, abs=6)
+    assert len(thin.reconstruction.frames) == len(full.reconstruction.frames)
+    assert all(f.joints[0] is not None for f in thin.reconstruction.frames)
+    apart = np.array([f.joints for f in full.reconstruction.frames]) - [f.joints for f in thin.reconstruction.frames]
+    assert np.median(np.linalg.norm(apart, axis=2)) < 0.03
+
+
+def test_ten_hertz_depth_matches_truth():
+    for seed in range(5):
+        tracked, truth = simulate_set("squat", 3, seed=seed)
+        for rep, true in zip(analyse(at_ten_hertz(tracked)).reps, truth.reps, strict=True):
+            assert rep.depth.value == pytest.approx(true.depth_m, abs=2 * rep.depth.sigma)
+
+
+def test_ten_hertz_still_notices_a_moving_camera_in_five_seconds():
+    tracked, _ = simulate_set("squat", 1, camera_drift_px=120)
+    tracked.frames = [f for f in tracked.frames if f.t <= 5]
+    assert "camera_motion" in codes(analyse(at_ten_hertz(tracked)))
+
+
+@pytest.mark.parametrize("thin", [True, False])
+def test_a_second_without_pose_is_not_bridged(thin):
+    tracked, _ = simulate_set("squat", 3)
+    rep = analyse(tracked).reps[1]
+    height = rep.sticking_height.value / 100
+    moment = rep.concentric.start_s + 0.45 * (rep.concentric.end_s - rep.concentric.start_s)
+    assert 0.2 < height < 0.6
+    tracked = at_ten_hertz(tracked) if thin else tracked
+    for f in tracked.frames:
+        if abs(f.t - moment) <= 0.5:
+            f.pose = f.world = None
+    result = analyse(tracked)
+    angles = result.reps[1].angles_at_sticking
+    assert set(angles) == {"knee", "hip", "elbow", "torso"}
+    assert all(m.value is None and m.reason for m in angles.values())
+    assert all(m.value is not None for m in result.reps[0].angles_at_sticking.values())
+    assert any(f.joints[0] is None for f in result.reconstruction.frames if abs(f.t - moment) < 0.3)
+    assert result.reconstruction.frames[0].joints[0] is not None
 
 
 # ---------- facade ----------

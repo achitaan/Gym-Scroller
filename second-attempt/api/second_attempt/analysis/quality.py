@@ -4,12 +4,17 @@ from __future__ import annotations
 import numpy as np
 
 from second_attempt.analysis.biomechanics import MIN_LANDMARK_SCORE, tracking_coverage
-from second_attempt.analysis.signal import linear_trend, smooth
+from second_attempt.analysis.pose import pose_track
+from second_attempt.analysis.signal import linear_trend
+from second_attempt.analysis.trajectory import fit_bar, hidden_movement, travel
 from second_attempt.contracts import Lift, QualityIssue, Rep, TrackedSet
 
 SHORT_CLIP_S = 2.0            # shorter than one controlled rep with a moment of stillness
 GOOD_COVERAGE, USABLE_COVERAGE = 0.85, 0.60
-MIN_POSE_SHARE = 0.5
+NOISY_TRACK = 0.017           # noise over bar travel; above it our simulated sticking heights are off by 5 % or more
+MIN_POSE_SHARE = 0.5          # of the clip's time, whatever the rate at which pose ran
+MIN_POSED_FRAMES = 10         # with 1 s of span: enough for a trend at 10 poses per second
+MIN_DRIFT_SPAN_S = 1.0
 CAMERA_DRIFT_FRACTION = 0.10  # of torso length (~5 cm): more than a planted foot or a hip on a bench moves
 OFF_AXIS_FRACTION = 0.45      # shoulder separation over torso length; about 0 side-on, about 0.75 from the front
 
@@ -24,7 +29,7 @@ def torso_pixels(tracked: TrackedSet) -> float | None:
     posed = [f.pose for f in tracked.frames if f.pose and len(f.pose) == 33]
     lengths = [np.hypot((p[11].x + p[12].x - p[23].x - p[24].x) / 2, (p[11].y + p[12].y - p[23].y - p[24].y) / 2)
                for p in posed if min(p[i].score for i in (11, 12, 23, 24)) >= MIN_LANDMARK_SCORE]
-    return float(np.percentile(lengths, 90)) if len(lengths) >= 10 else None
+    return float(np.percentile(lengths, 90)) if len(lengths) >= MIN_POSED_FRAMES else None
 
 
 def scale_problem(tracked: TrackedSet, reps: list[Rep]) -> QualityIssue | None:
@@ -59,6 +64,14 @@ def find_issues(tracked: TrackedSet, reps: list[Rep]) -> list[QualityIssue]:
         add("low_coverage", "blocking" if coverage < USABLE_COVERAGE else "warn",
             f"The plate was visible in {100 * coverage:.0f}% of frames. "
             "Film from the side with nobody and nothing between the phone and the plate.")
+    fit = fit_bar(tracked)
+    if fit is not None:
+        for a, b in hidden_movement(tracked, fit):
+            add("rep_hidden", "warn", f"The bar was out of view from {a:.1f} to {b:.1f} s, so a rep may be missing "
+                "there. Keep people and rack posts out of the line between the phone and the plate.")
+        if reps and fit.noise > NOISY_TRACK * travel(fit.y):
+            add("noisy_track", "warn", "The tracked plate position jitters a lot, so speeds and the sticking point are "
+                "rough. Film closer, in better light, with the phone resting on something solid.")
     if tracked.calibration.method == "none" or not tracked.calibration.metres_per_pixel:
         add("no_scale", "warn", "There is no scale, so speeds in m/s are not shown. "
             "Mark the edge of a full-size plate (45 cm) to get them.")
@@ -66,12 +79,12 @@ def find_issues(tracked: TrackedSet, reps: list[Rep]) -> list[QualityIssue]:
         add("no_reps", "blocking", "No rep was found. Keep the whole bar path in the frame "
             "and check that the right plate is selected.")
 
-    posed = [f.pose for f in frames if f.pose and len(f.pose) == 33]
-    if len(posed) < MIN_POSE_SHARE * max(len(frames), 1):
+    pose = pose_track(tracked)
+    if pose is None or pose.coverage < MIN_POSE_SHARE:
         add("no_pose", "info", "Your body was not tracked for most of the clip, so joint angles, depth and the "
             "3D view are missing. Step back until your whole body is in the frame.")
         return issues
-    body = np.array([[(p.x, p.y, p.score) for p in pose] for pose in posed])
+    body = pose.image
     shoulders, hips = body[:, 11:13, :2].mean(1), body[:, 23:25, :2].mean(1)
     torso = float(np.percentile(np.linalg.norm(shoulders - hips, axis=1), 90))
     if torso <= 0:
@@ -79,10 +92,11 @@ def find_issues(tracked: TrackedSet, reps: list[Rep]) -> list[QualityIssue]:
     # The feet stay put in a squat or pull, the hips stay on the bench.
     anchors = body[:, 23:25] if tracked.lift == Lift.bench else body[:, 27:29]
     visible = anchors[..., 2].min(1) >= MIN_LANDMARK_SCORE
-    if visible.sum() > 30:
+    clock = pose.t[visible]
+    if clock.size >= MIN_POSED_FRAMES and np.ptp(clock) >= MIN_DRIFT_SPAN_S:
         path = anchors[visible][..., :2].mean(1)
-        clock = np.linspace(0, 1, path.shape[0])
-        drift = max(abs(linear_trend(smooth(path[:, c], 15), clock)) for c in (0, 1))
+        # The slope is a least-squares fit over the whole clip, so its error shrinks with the number of frames.
+        drift = np.ptp(clock) * max(abs(linear_trend(path[:, c], clock)) for c in (0, 1))
         if drift > CAMERA_DRIFT_FRACTION * torso:
             add("camera_motion", "warn", "The camera or your stance moved during the set. "
                 "Rest the phone on something solid; sideways bar path is less reliable here.")

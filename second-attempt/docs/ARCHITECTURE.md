@@ -28,8 +28,8 @@ when the request ends.
 |---|---|---|
 | React + TS | Vite SPA served by FastAPI | The app is client-side WASM/WebGL. SSR buys nothing; one origin makes cookies, CSRF and deployment simple. The Next.js app in `../frontend` is untouched. |
 | PyTorch + ONNX Runtime | ONNX Runtime only | Nothing is trained here (Hevy terms 6e forbid it on their data), and every model ships as ONNX/TFLite. Removes ~2 GB from the image. |
-| Pose | MediaPipe Pose Landmarker (Apache-2.0) | Only mature in-browser model that also returns metric 3D world landmarks. |
-| Barbell | RF-DETR near-plate detector (Apache-2.0) + Lucas-Kanade | Detection finds the plate; optical flow gives sub-pixel motion at full frame rate, which velocity needs. Tap-to-select always works. |
+| Pose | MediaPipe Pose Landmarker (Apache-2.0) | Only mature in-browser model that also returns metric 3D world landmarks. It runs at about 10 Hz, so analysis interpolates joints across at most 0.3 s and reports anything longer as missing. |
+| Barbell | Lucas-Kanade in a TypeScript worker, started by a tap; optional RF-DETR near-plate detector (Apache-2.0) | Optical flow gives sub-pixel motion at full frame rate, which velocity needs. Tapping the plate always works. The int8 detector is a 53 MB download, so it runs on its own only once it is cached and is otherwise a button that states the size. |
 | LLM | None | Hevy terms 5 require disclosure and retention guarantees for AI providers. The coach is an inspectable evidence engine; no Hevy data goes to an AI provider. |
 
 ## Modules and their interfaces
@@ -84,7 +84,7 @@ except `/auth/demo` and the webhook. Errors: `ApiError` body with a proper statu
 | GET `/analyses` | → `SetAnalysis[]` newest first |
 | GET / DELETE `/analyses/{id}` | → `SetAnalysis` / 204 |
 | POST `/analyses/upload` | multipart `file, lift, load_kg, consent=true` → `SetAnalysis` (opt-in server vision; 501 if models absent) |
-| POST `/analyses/{id}/experiment` | → `Experiment` (proposed) or 422 when evidence is inconclusive |
+| POST `/analyses/{id}/experiment` | → an unsaved `Experiment` draft, or 422 when evidence is inconclusive. `POST /experiments` saves it |
 | GET `/experiments` | → `Experiment[]`, observations refreshed |
 | POST `/experiments` | `Experiment` draft → `Experiment` persisted (server assigns id) |
 | POST `/experiments/{id}/start` \| `/abandon` \| `/conclude` | → `Experiment` |

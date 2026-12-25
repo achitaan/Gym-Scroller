@@ -9,21 +9,35 @@ from second_attempt.analysis.failure import explain
 from second_attempt.analysis.quality import find_issues, scale_problem
 from second_attempt.analysis.reconstruction import reconstruct
 from second_attempt.analysis.segmentation import segment
-from second_attempt.analysis.trajectory import build_trajectory
-from second_attempt.contracts import AnalyseRequest, Calibration, SetAnalysis, SimilarSet
+from second_attempt.analysis.trajectory import build_trajectory, fit_bar
+from second_attempt.contracts import (
+    AnalyseRequest,
+    Calibration,
+    Rep,
+    SetAnalysis,
+    SetMetrics,
+    SimilarSet,
+    TrackedSet,
+    Trajectory,
+)
+
+
+def _measure(tracked: TrackedSet, trajectory: Trajectory) -> tuple[list[Rep], SetMetrics]:
+    fit = fit_bar(tracked)
+    return measure_reps(tracked, trajectory, segment(trajectory, tracked.lift, fit.noise if fit else 0.0))
 
 
 def analyse_set(req: AnalyseRequest, *, id: str, now: datetime, reference: SetAnalysis | None = None,
                 history: list[SimilarSet] = []) -> SetAnalysis:  # noqa: B006 - never mutated
     tracked = req.tracked
     trajectory = build_trajectory(tracked)
-    reps, metrics = measure_reps(tracked, trajectory, segment(trajectory, tracked.lift))
+    reps, metrics = _measure(tracked, trajectory)
     bad_scale = scale_problem(tracked, reps)
     if bad_scale:
         unscaled = Calibration(method="none", plate_diameter_m=tracked.calibration.plate_diameter_m)
         tracked = tracked.model_copy(update={"calibration": unscaled})
         trajectory = build_trajectory(tracked)
-        reps, metrics = measure_reps(tracked, trajectory, segment(trajectory, tracked.lift))
+        reps, metrics = _measure(tracked, trajectory)
     issues = find_issues(tracked, reps)
     if bad_scale:
         issues = [bad_scale] + [i for i in issues if i.code != "no_scale"]

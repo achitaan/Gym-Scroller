@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import numpy as np
 
-from second_attempt.analysis.signal import MAX_BRIDGE_S, resample_to, smooth
+from second_attempt.analysis.pose import JOINTS, POSE_BRIDGE_S, PoseTrack, pose_track
+from second_attempt.analysis.signal import local_cubic, resample_to
 from second_attempt.analysis.trajectory import scale_of
 from second_attempt.contracts import Lift, Reconstruction, SkeletonFrame, TrackedSet, Trajectory
 
 MAX_FPS, MAX_FRAMES = 30.0, 600     # enough for a smooth replay on a phone
-MIN_POSE_SHARE = 0.5
-SMOOTH_S = 0.17                     # world landmarks jitter by centimetres from frame to frame
+MIN_POSE_SHARE = 0.5                # of the clip's time
+MIN_VIEW_FRAMES = 5                 # a cubic through fewer posed frames would only follow their jitter
 WRISTS, HIPS, ANKLES, FEET = [15, 16], [23, 24], [27, 28], [27, 28, 29, 30, 31, 32]
 BONES = [(11, 12), (11, 13), (13, 15), (12, 14), (14, 16), (11, 23), (12, 24), (23, 24), (23, 25), (25, 27),
          (24, 26), (26, 28), (27, 29), (29, 31), (27, 31), (28, 30), (30, 32), (28, 32), (0, 11), (0, 12)]
@@ -18,51 +19,57 @@ NOTE = ("Rebuilt from one camera. Side-to-side and up-down positions follow the 
 
 
 def reconstruct(tracked: TrackedSet, trajectory: Trajectory) -> Reconstruction | None:
-    frames = [f for f in tracked.frames if f.world and len(f.world) == 33 and f.pose and len(f.pose) == 33]
-    if len(frames) < 3 or len(frames) < MIN_POSE_SHARE * len(tracked.frames):
+    pose = pose_track(tracked)
+    if pose is None or pose.world is None or pose.coverage < MIN_POSE_SHARE:
         return None
-    t = np.array([f.t for f in frames])
-    joints = np.array([[(p.x, -p.y, -p.z) for p in f.world] for f in frames])
-    image = np.array([[(p.x, -p.y) for p in f.pose] for f in frames])
-    k = max(1, round(SMOOTH_S / max(float(np.median(np.diff(t))), 1e-3)))
-    k += 1 - k % 2
-    joints = _smooth_time(joints, k)
-    image = _smooth_time(image, k)
-    scale = scale_of(tracked)
-    metres = scale[0] if scale else _scale_from_body(joints, image)
-    joints = joints + _root(tracked.lift, joints, image, metres)[:, None, :]
-    joints[..., 1] -= float(np.percentile(joints[:, FEET, 1], 5))       # the floor is y = 0
-
-    bar = np.full((t.size, 3), np.nan)
-    if trajectory.t:
-        clock, seen = np.asarray(trajectory.t), np.asarray(trajectory.tracked)
-        x = resample_to(clock, np.asarray(trajectory.x_px), t)
-        y = resample_to(clock, np.asarray(trajectory.y_px), t) - tracked.video.height
-        visible = resample_to(clock, seen.astype(float), t) > 0.5
-        frame = clock[1] - clock[0] if clock.size > 1 else 0.0
-        visible &= (t >= clock[0] - frame) & (t <= clock[-1] + frame)
-        offset = np.stack([x, y], axis=1) - image[:, WRISTS].mean(1)
-        hands = joints[:, WRISTS].mean(1)
-        bar[visible] = hands[visible]
-        bar[visible, :2] += offset[visible] * metres
-
     first, last = tracked.frames[0].t, tracked.frames[-1].t
     count = int(min(len(tracked.frames), (last - first) * MAX_FPS + 1, MAX_FRAMES))
     ticks = np.linspace(first, last, max(count, 2))
-    nearest = np.abs(t[:, None] - ticks[None, :]).argmin(0)
-    out = []
-    for tick, i in zip(ticks, nearest, strict=True):
-        known = abs(t[i] - tick) <= MAX_BRIDGE_S / 2
-        out.append(SkeletonFrame(
-            t=round(float(tick), 4),
-            joints=[tuple(p) for p in np.round(joints[i], 4).tolist()] if known else [None] * 33,
-            bar=tuple(np.round(bar[i], 4).tolist()) if known and not np.isnan(bar[i, 0]) else None))
+    joints, image = _at_ticks(pose, ticks)
+    known = ~np.isnan(joints[:, 0, 0])
+    if not known.any():
+        return None
+    scale = scale_of(tracked)
+    metres = scale[0] if scale else _scale_from_body(joints[known], image[known])
+    joints = joints + _root(tracked.lift, joints, image, metres)[:, None, :]
+    joints[..., 1] -= float(np.nanpercentile(joints[:, FEET, 1], 5))       # the floor is y = 0
+
+    bar = np.full((ticks.size, 3), np.nan)
+    if trajectory.t:
+        clock, seen = np.asarray(trajectory.t), np.asarray(trajectory.tracked)
+        x = resample_to(clock, np.asarray(trajectory.x_px), ticks)
+        y = resample_to(clock, np.asarray(trajectory.y_px), ticks) - tracked.video.height
+        frame = clock[1] - clock[0] if clock.size > 1 else 0.0
+        visible = known & (resample_to(clock, seen.astype(float), ticks) > 0.5)
+        visible &= (ticks >= clock[0] - frame) & (ticks <= clock[-1] + frame)
+        bar[visible] = joints[:, WRISTS].mean(1)[visible]
+        bar[visible, :2] += (np.stack([x, y], axis=1) - image[:, WRISTS].mean(1))[visible] * metres
+
+    out = [SkeletonFrame(
+        t=round(float(tick), 4),
+        joints=[tuple(p) for p in np.round(joints[i], 4).tolist()] if known[i] else [None] * JOINTS,
+        bar=None if np.isnan(bar[i, 0]) else tuple(np.round(bar[i], 4).tolist())) for i, tick in enumerate(ticks)]
     return Reconstruction(frames=out, bones=BONES, note=NOTE)
 
 
-def _smooth_time(a: np.ndarray, k: int) -> np.ndarray:
-    flat = a.reshape(a.shape[0], -1)
-    return np.stack([smooth(flat[:, c], k) for c in range(flat.shape[1])], axis=1).reshape(a.shape)
+def _at_ticks(pose: PoseTrack, ticks: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """World joints and image landmarks on the replay clock, smoothed and interpolated; NaN across longer gaps."""
+    joints = np.full((ticks.size, JOINTS, 3), np.nan)
+    image = np.full((ticks.size, JOINTS, 2), np.nan)
+    has_world = ~np.isnan(pose.world[:, 0, 0])
+    for view in pose.views:
+        view = view[has_world[view]]
+        if view.size < MIN_VIEW_FRAMES:
+            continue
+        t = pose.t[view]
+        # Within half a bridge of the first or last posed frame the pose is held.
+        inside = (ticks >= t[0] - POSE_BRIDGE_S / 2) & (ticks <= t[-1] + POSE_BRIDGE_S / 2)
+        if not inside.any():
+            continue
+        flat = np.concatenate([pose.world[view], pose.image[view][..., :2]], axis=2).reshape(view.size, -1)
+        smooth = local_cubic(t, flat, np.clip(ticks[inside], t[0], t[-1])).value.reshape(-1, JOINTS, 5)
+        joints[inside], image[inside] = smooth[..., :3], smooth[..., 3:]
+    return joints, image
 
 
 def _scale_from_body(joints: np.ndarray, image: np.ndarray) -> float:
@@ -81,5 +88,5 @@ def _root(lift: Lift, joints: np.ndarray, image: np.ndarray, metres: float) -> n
         return -joints[:, ANKLES].mean(1)
     hips = image[:, HIPS].mean(1)
     shift = np.zeros((joints.shape[0], 3))
-    shift[:, :2] = (hips - np.median(hips, axis=0)) * metres
+    shift[:, :2] = (hips - np.nanmedian(hips, axis=0)) * metres
     return shift
