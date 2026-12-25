@@ -137,6 +137,18 @@ def test_clear_video_finding_comes_first():
     assert all(r.lift is not Lift.squat for r in b.recommendations[1:] if r.kind == "film")
 
 
+def test_today_is_no_surer_than_the_page_of_the_set():
+    log = simulate(lambda d: 180 if d > 25 else 172 + 0.32 * d, twice_weekly(12))
+    filmed, said = analysis(FailurePattern.grind_sticking, day=last_day(log)), {}
+    for settled in (True, False):
+        a = filmed.model_copy(update={"failure": filmed.failure.model_copy(update={"settled": settled})})
+        first = coach(log, last_day(log), [a]).recommendations[0]
+        assert first.action == "open_experiment"
+        said[settled] = first.body
+    assert "without being settled: " not in said[True]
+    assert said[False].startswith("This fits best, without being settled: ")
+
+
 @pytest.mark.parametrize(("kwargs", "signal"), [({"blocking": True}, "refilm"), ({"likelihood": 0.2}, "unclear")])
 def test_unusable_video_asks_for_another_and_tests_nothing_from_it(kwargs, signal):
     log = simulate(lambda d: 180 + d / 7, [0, 5, 9])

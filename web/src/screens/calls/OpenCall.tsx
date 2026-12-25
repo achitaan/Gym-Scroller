@@ -53,7 +53,7 @@ export function OpenCall({ call: latest, isNew }: { call: Call; isNew: boolean }
       <header>
         <div>
           <h2 ref={heading} tabIndex={-1}><span>{LIFT_NAME[call.lift]}</span> <span className="num call-set">{weight(call.weight_kg)} × {call.reps}</span></h2>
-          <p className="quiet">{call.is_demo ? "This lifter is synthetic and logs nothing more, so nothing will settle this call."
+          <p className="quiet">{call.is_demo ? "This lifter is synthetic and logs nothing more, so nothing will settle this call. Its earlier calls, below, show how one ends."
             : `Open until ${shortDate(call.open_until)}. Your next workout with this set decides.`}</p>
         </div>
         {system === "metric" && loadable(call.weight_kg) && <Plates kg={call.weight_kg} height={52} />}

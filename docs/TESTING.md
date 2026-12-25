@@ -15,6 +15,7 @@ you see your own exercises, and an example of a filmed set.
    **Apply to demo routine** changes only the made-up routine.
 5. On **Today**, tap the line that asks how likely you are to make a heavy squat, and give your number. Only then does the app show its
    own. In a real account your next workout in Hevy decides who was right. This lifter logs nothing new, so here it stays open.
+   Its earlier calls, further down the page, show how one ends.
 
 Then open the account page (top right) and tap **Leave**.
 
@@ -29,8 +30,8 @@ Then open the account page (top right) and tap **Leave**.
 5. **Film**, then **See an example set**, shows what filming gives. It is synthetic, is not stored in your account and does not count
    towards your numbers.
 
-Nothing is written to Hevy unless you press **Apply to Hevy** below an edit you have seen. You need a test for that, from a filmed set
-or from the squat, bench press or deadlift in your log.
+Nothing is written to Hevy unless you press **Apply to Hevy** below an edit you have seen. Such an edit comes from a test, which
+needs a filmed set or a squat, bench press or deadlift in your log, or from your own AI in part 3.
 
 ## 3. Connect your own Claude (3 minutes, optional)
 

@@ -373,7 +373,11 @@ def _from_analyses(
             continue
         draft = design(a, progress.get(lift), templates, now, f"draft-{a.id}", units=units)
         if draft and not _already_tried(draft, experiments):
-            finding = Evidence(text=f"{top.title.rstrip('.')}.", source="video", ref=ref)
+            title = top.title.rstrip(".")
+            # The first sentence on Today may not be surer than the page of the set.
+            if not a.failure.settled:
+                title = f"This fits best, without being settled: {title[0].lower()}{title[1:]}"
+            finding = Evidence(text=f"{title}.", source="video", ref=ref)
             out.append(
                 _candidate(
                     "hypothesis",
