@@ -112,7 +112,7 @@ so in the form.
 - [ ] **Deploy** by following [DEPLOYMENT.md](DEPLOYMENT.md). You need a host with HTTPS and PostgreSQL.
 - [ ] **Register the OAuth app** at <https://developers.hevy.com/apps>. This needs Hevy Pro. The redirect URI must be exactly
   `https://YOUR_HOST/api/auth/hevy/callback`. The scopes are in DEPLOYMENT.md.
-- [ ] **Set your contact address** with the build argument `VITE_CONTACT_EMAIL`, then open `/privacy` and check that it shows.
+- [ ] **Set your contact address** as `VITE_CONTACT_EMAIL` in `.env`, then open `/privacy` and check that it shows.
 - [ ] **Log in with your own Hevy account.** The login has only been tested against a stand-in, never against Hevy itself. Check that
   your workouts arrive, apply one routine edit, look at it in Hevy, then disconnect and check that your data is gone.
 - [ ] **Film a real lift on your own phone.** The app has not been tested on real gym footage. Film from the side, keep the phone

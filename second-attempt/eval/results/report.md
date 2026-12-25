@@ -12,22 +12,22 @@ The reported scale carries a random 2% error, as a real plate calibration would.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | baseline | 120 | 100% | 0 | 93% | 0% | 12.8 | 5.8 | 99% | 2.0 | 17% |
 | noise 0 px | 120 | 100% | 0 | 92% | 0% | 9.7 | 4.9 | 100% | 0.6 | 14% |
-| noise 2 px | 120 | 100% | 0 | 98% | 0% | 15.3 | 6.2 | 96% | 2.8 | 29% |
+| noise 2 px | 120 | 100% | 0 | 98% | 0% | 15.3 | 6.3 | 96% | 2.8 | 29% |
 | noise 4 px | 120 | 100% | 0 | 95% | 0% | 21.9 | 5.8 | 90% | 5.7 | 40% |
-| noise 8 px | 120 | 100% | 0 | 93% | 0% | 31.6 | 15.0 | 87% | 9.2 | 56% |
+| noise 8 px | 120 | 100% | 0 | 93% | 0% | 31.7 | 14.8 | 87% | 8.9 | 55% |
 | 15 fps | 120 | 100% | 0 | 98% | 0% | 15.2 | -6.5 | 100% | 1.9 | 31% |
-| 60 fps | 120 | 100% | 0 | 95% | 0% | 12.6 | 10.6 | 96% | 1.6 | 10% |
-| one 0.2 s gap | 120 | 100% | 0 | 89% | 0% | 13.4 | 5.6 | 98% | 2.6 | 20% |
-| one 0.5 s gap | 120 | 68% | 0 | 54% | 0% | 12.9 | 3.5 | 97% | 1.9 | 33% |
+| 60 fps | 120 | 100% | 0 | 95% | 0% | 12.6 | 10.6 | 96% | 1.6 | 11% |
+| one 0.2 s gap | 120 | 100% | 0 | 89% | 0% | 13.3 | 5.6 | 98% | 2.1 | 21% |
+| one 0.5 s gap | 120 | 68% | 0 | 54% | 0% | 12.8 | 3.4 | 97% | 1.8 | 33% |
 | one 1.0 s gap | 120 | 35% | 0 | 50% | 0% | 12.3 | 6.0 | 98% | 2.0 | 29% |
 | walkout and rerack | 120 | 100% | 0 | 96% | 0% | 11.6 | 4.3 | 99% | 1.6 | 20% |
-| camera drifts 20 px | 120 | 100% | 0 | 96% | 0% | 12.4 | 4.1 | 98% | 1.8 | 22% |
+| camera drifts 20 px | 120 | 100% | 0 | 96% | 0% | 12.3 | 4.1 | 98% | 1.8 | 22% |
 
 Outcome of every simulated rep, all conditions together:
 
 | Truth | called completed | called failed | called uncertain | called not found |
 | --- | --- | --- | --- | --- |
-| completed | 4307 | 0 | 96 | 94 |
+| completed | 4306 | 0 | 97 | 94 |
 | failed | 1 | 497 | 51 | 22 |
 
 ## Rendered video through the server tracker
@@ -36,18 +36,18 @@ Jitter is the centre error after removing the constant offset; velocity depends 
 
 | Scene | Clips | Coverage while visible (worst) | Centre RMSE px (worst) | Jitter px (worst) | Scale error % (worst) | Reported scale sigma % | Frames reported while hidden | Frames on a wrong object | Compute s per video s |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| clean | 1 | 100% | 1.03 | 0.26 | -0.60 | 2.26 | 0 of 0 | 0 | 3.5 |
+| clean | 1 | 100% | 1.03 | 0.26 | -0.60 | 2.26 | 0 of 0 | 0 | 2.4 |
 | 60 fps | 1 | 100% | 1.23 | 0.28 | -0.67 | 2.26 | 0 of 0 | 0 | 4.6 |
-| black plate | 1 | 100% | 1.63 | 0.58 | -1.99 | 2.25 | 0 of 0 | 0 | 3.6 |
-| dim and noisy | 1 | 100% | 2.44 | 0.28 | -2.00 | 2.29 | 0 of 0 | 0 | 2.0 |
-| heavy compression | 1 | 100% | 1.61 | 0.24 | -1.08 | 2.27 | 0 of 0 | 0 | 2.0 |
-| motion blur 1/30 s | 1 | 99% | 0.97 | 0.26 | -0.61 | 2.25 | 0 of 0 | 0 | 2.0 |
-| shaky hands | 1 | 100% | 1.00 | 0.25 | -0.47 | 2.26 | 0 of 0 | 0 | 2.1 |
-| plate small in shot | 1 | 100% | 1.46 | 0.28 | -1.84 | 2.30 | 0 of 0 | 0 | 2.3 |
+| black plate | 1 | 100% | 1.63 | 0.58 | -1.99 | 2.25 | 0 of 0 | 0 | 2.4 |
+| dim and noisy | 1 | 100% | 2.44 | 0.28 | -2.00 | 2.29 | 0 of 0 | 0 | 2.6 |
+| heavy compression | 1 | 100% | 1.61 | 0.24 | -1.08 | 2.27 | 0 of 0 | 0 | 2.6 |
+| motion blur 1/30 s | 1 | 99% | 0.97 | 0.26 | -0.61 | 2.25 | 0 of 0 | 0 | 2.4 |
+| shaky hands | 1 | 100% | 1.00 | 0.25 | -0.47 | 2.26 | 0 of 0 | 0 | 2.3 |
+| plate small in shot | 1 | 100% | 1.46 | 0.28 | -1.84 | 2.30 | 0 of 0 | 0 | 2.2 |
 | camera 25 degrees off | 1 | 100% | 1.00 | 0.33 | -0.48 | 2.26 | 0 of 0 | 0 | 2.7 |
-| rack upright in front | 1 | 100% | 3.43 | 3.38 | -0.68 | 2.25 | 0 of 0 | 0 | 2.5 |
-| person walks past | 1 | 98% | 1.04 | 0.32 | -0.56 | 2.26 | 0 of 13 | 0 | 2.7 |
-| plates stored behind | 1 | 100% | 0.53 | 0.38 | -0.29 | 2.28 | 0 of 0 | 0 | 1.9 |
+| rack upright in front | 1 | 100% | 3.43 | 3.38 | -0.68 | 2.25 | 0 of 0 | 0 | 2.9 |
+| person walks past | 1 | 98% | 1.04 | 0.32 | -0.56 | 2.26 | 0 of 13 | 0 | 2.9 |
+| plates stored behind | 1 | 100% | 0.53 | 0.38 | -0.29 | 2.28 | 0 of 0 | 0 | 2.1 |
 
 ## Rendered video, end to end
 

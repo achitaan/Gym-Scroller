@@ -43,17 +43,17 @@ Simulated positions (a selection; the baseline has 1 px noise at 30 fps):
 | baseline | 100% | 93% | 13 | 99% | 2.0 |
 | noise 2 px | 100% | 98% | 15 | 96% | 2.8 |
 | noise 4 px | 100% | 95% | 22 | 90% | 5.7 |
-| noise 8 px | 100% | 93% | 32 | 87% | 9.2 |
+| noise 8 px | 100% | 93% | 32 | 87% | 8.9 |
 | 15 fps | 100% | 98% | 15 | 100% | 1.9 |
-| one 0.2 s gap | 100% | 89% | 13 | 98% | 2.6 |
-| one 0.5 s gap | 68% | 54% | 13 | 97% | 1.9 |
+| one 0.2 s gap | 100% | 89% | 13 | 98% | 2.1 |
+| one 0.5 s gap | 68% | 54% | 13 | 97% | 1.8 |
 | one 1.0 s gap | 35% | 50% | 12 | 98% | 2.0 |
 | walkout and rerack | 100% | 96% | 12 | 99% | 1.6 |
 
 The analysis was improved while looking at these results, so we repeated the numeric level with two seeds that were not used
 before (7001 and 9133). Both pass every threshold. At baseline 94% and 96% of misses were called failed, with 98% and 97% of
 velocities within 2 sigma. No rep was invented and no made rep was called failed. With 8 px of noise the rep count was right in 97% and
-99% of sets.
+99% of sets. One missed rep in 1212 was called made.
 
 Rendered video through the server tracker and the analysis (every scene):
 
@@ -79,6 +79,19 @@ Over all simulated conditions, none of 4497 made reps was called failed, and one
 
 The server took 2 to 5 seconds of compute per second of video on a busy CPU, so a 30 second set takes one to two and a half
 minutes.
+
+## The browser tracker
+
+People use the tracker in the browser, not the one on the server. `python -m eval.browser.run` puts the same 12 rendered scenes
+through it in Chromium, starting from one tap that misses the plate centre by about a quarter of the plate's radius. The full
+tables are in [`eval/results/browser.md`](../eval/results/browser.md).
+
+- In all 12 scenes both reps were found and the miss was called a miss. No frame was tracked on a wrong object.
+- In 11 scenes the mean velocity error was 1 to 8 mm/s. The worst were 60 fps (8) and a rack upright in front of the plate (7).
+- With the camera 25 degrees off, the plate looks like an ellipse. The app does not trust its size and gives no speeds until the
+  lifter confirms the ring.
+- Camera movement was measured from the background and removed in all 12. On the shaky clip, frame-by-frame speed error fell from 77 to
+  6 mm/s. This handles movement sideways and up or down, not rotation or zoom.
 
 ## Are the tests, trends and meet odds honest?
 
@@ -108,8 +121,8 @@ our assumption, not a measurement.
   track is noisy, but at 2 px (87% for that height) it does not.
 - **Misses are not always recognised.** At baseline 93% of missed reps are called failed. The others are called
   uncertain.
-- **Hand shake can become velocity.** The tracker does not remove camera movement. In our one shaky clip the velocity error was
-  4 mm/s, but one clip does not settle it. Use a tripod or lean the phone on something.
+- **Hand shake can become velocity.** The server tracker does not remove camera movement. The browser tracker does, but only if
+  it can follow the background in 95% of frames, and we tried one shaky clip. Use a tripod or lean the phone on something.
 - **Velocity has a small bias**: +6 mm/s at baseline, +11 at 60 fps, +15 with 8 px of noise and -7 at 15 fps. It is not corrected.
 - **The detector box runs slightly large**, by up to 2%, which makes velocities too small by the same share. The reported scale
   uncertainty includes this.
@@ -129,7 +142,6 @@ our assumption, not a measurement.
 - One clip per scene is a small sample. A 100% in the pixel table means one set, not a rate.
 - Pose is not evaluated. The server returns none; the browser's MediaPipe pose has not been compared with a reference here.
 - Bench press and deadlift are covered at the numeric level only. The renderer draws squats.
-- The browser tracker is a separate implementation. These pixel numbers apply to the server tracker only.
 
 ## The demo clip
 
