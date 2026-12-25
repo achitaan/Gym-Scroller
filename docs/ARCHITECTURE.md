@@ -98,7 +98,7 @@ webhook. Errors are an `ApiError` body with a matching status. Each user has req
 
 ## Data rules (from the Hevy developer terms, read 2026-12-25)
 
-- Clause 6(e), no training: there is no training code in this directory.
+- Clause 6(e), no training: there is no training code in this project.
 - Clause 6(d), no combining of users: user data is read and written through a `Repo` bound to one user id. No query aggregates
   over users.
 - Clause 9, deletion: disconnecting deletes the user row, and every other table follows by `ON DELETE CASCADE`. The same happens

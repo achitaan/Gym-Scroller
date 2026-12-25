@@ -11,7 +11,8 @@ At <https://developers.hevy.com/apps>:
 - **Scopes**: `read-workout`, `modify-routine` (includes reading routines), `read-exercise`, `read-profile`, `read-body-measurement`
 - **Webhook URL** (optional): `https://YOUR_HOST/api/hevy/webhook`
 
-Creating an app needs Hevy Pro. An app that is not reviewed yet works for 10 Hevy accounts.
+Hevy says that the personal API key and its webhooks need Hevy Pro. Other developers report that creating an OAuth app does not. An
+app that is not reviewed yet works for 10 Hevy accounts.
 
 Hevy asks each user for all scopes of the app at once. Body weight is still only read when the user ticks the separate box before
 connecting. If you leave `read-body-measurement` off, only the automatic DOTS score is lost; people can type their body weight.

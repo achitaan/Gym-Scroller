@@ -8,21 +8,35 @@ search excerpts. We have not seen the questions in the intake form either. Read 
 
 ## The facts
 
-From <https://developers.hevy.com/labs>, read 25 December 2026:
+From Hevy itself, <https://developers.hevy.com/labs>, read 25 December 2026:
 
-- Open 16 December 2026 to 16 January 2027. Winners are announced on 20 January 2027.
-- You need an OAuth app, a live link the judges can use with their own accounts, a repository and three screenshots.
-- You apply through the [intake form](https://form.typeform.com/to/CEbSAyiA).
-- An app works for 10 Hevy accounts before Hevy has reviewed it.
+- Entries are open from 16 December 2026 to **16 January 2027**. Winners are announced on 20 January 2027.
+- You build on the Hevy API with an OAuth app. It works for 10 Hevy accounts straight away, before any review.
+- The judges use it with their own accounts: "test it with friends and build it for a stranger".
+- To enter you need a live link or install the judges can use, a repository and three screenshots.
+- You enter through the [intake form](https://form.typeform.com/to/CEbSAyiA), or by asking for review on your app's page and ticking
+  "Include my app in Hevy Labs".
+- €11,000 in prizes across several categories.
 
 From search excerpts of the rules page. Check each one:
 
-- Eight awards, €11,000 in total. Among them: Staff Favorite €2,500, Community Choice €1,500, Best AI & Agents Project €1,000.
+- Eight awards. Among them: Staff Favorite €2,500, Community Choice €1,500, Best AI & Agents Project €1,000.
 - One project can win at most three awards and €5,000.
 - Staff Favorite has no separate application. The Hevy team looks for craft, ambition and a clear fit with Hevy.
+- Best AI & Agents wants "AI that goes beyond a chat with Hevy connected": useful, shows its reasoning, and the user stays in
+  control of every change to their account.
 - Community Choice goes to the entry with the most connected Hevy users. The 10 account limit caps this until the app is approved,
   so apply for review early.
 - Existing projects may enter. You keep ownership of your code.
+
+From two other entrants who quote the rules in their public repositories
+([NextSet Insight](https://github.com/sunnccc/nextset-insight), [Plateau Detective](https://github.com/yasmeera/hevy-plateau-detective)).
+Check these too:
+
+- The deadline is 23:59 Pacific time on 16 January.
+- Registering the OAuth app does not need Hevy Pro. Hevy's own page says that Pro is needed for the personal API key and its
+  webhooks.
+- Prizes are paid by bank transfer in euro, and winners' eligibility is verified.
 
 ## Draft answers
 
@@ -109,7 +123,7 @@ so in the form.
 - [ ] **Read the rules page and the intake form yourself**, in a browser. Fix this page where it is wrong.
 - [ ] **Put this project in its own GitHub repository** and link to it in the form.
 - [ ] **Deploy** by following [DEPLOYMENT.md](DEPLOYMENT.md). You need a host with HTTPS and PostgreSQL.
-- [ ] **Register the OAuth app** at <https://developers.hevy.com/apps>. This needs Hevy Pro. The redirect URI must be exactly
+- [ ] **Register the OAuth app** at <https://developers.hevy.com/apps>. This should not need Hevy Pro. The redirect URI must be exactly
   `https://YOUR_HOST/api/auth/hevy/callback`. The scopes are in DEPLOYMENT.md.
 - [ ] **Set your contact address** as `VITE_CONTACT_EMAIL` in `.env`, then open `/privacy` and check that it shows.
 - [ ] **Log in with your own Hevy account.** The login has only been tested against a stand-in, never against Hevy itself. Check that
