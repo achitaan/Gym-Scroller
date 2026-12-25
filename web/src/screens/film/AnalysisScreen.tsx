@@ -12,6 +12,7 @@ import { RepComparison } from "@/viz/RepComparison";
 import { OUTCOME_LABEL, OutcomeMark, VelocityTrace } from "@/viz/VelocityTrace";
 import { AboutSet } from "../coach/About";
 import { deleteClip, loadClip, saveClip } from "./clips";
+import { EXAMPLE } from "./example";
 import { type Rate, usePlayer } from "./usePlayer";
 import { VideoStage } from "./VideoStage";
 import "./film.css";
@@ -68,7 +69,7 @@ const DEMO_CLIP: Clip = {
   own: false,
   sources: [{ src: "/demo/squat-synthetic.webm", type: "video/webm" }, { src: "/demo/squat-synthetic.mp4", type: "video/mp4" }],
 };
-const isSeededDemo = (a: SetAnalysis) => a.is_demo === true && a.id.startsWith("demo-analysis");
+const isSeededDemo = (a: SetAnalysis) => a.is_demo === true && (a.id === EXAMPLE || a.id.startsWith("demo-analysis"));
 
 type Pane = "video" | "body" | "path";
 
@@ -77,6 +78,7 @@ function Analysis({ analysis: a }: { analysis: SetAnalysis }) {
   const toast = useToast();
   const wide = useWide();
   const { trajectory: traj, reps, failure, comparison } = a;
+  const example = a.id === EXAMPLE;
 
   /** The rep the finding is about. */
   const subject = subjectOf(a);
@@ -181,10 +183,10 @@ function Analysis({ analysis: a }: { analysis: SetAnalysis }) {
           <span>{LIFT_NAME[a.lift]}</span>
           {a.load_kg != null && <span>{weight(a.load_kg)}</span>}
           <span>{reps.length} {reps.length === 1 ? "rep" : "reps"}</span>
-          <time dateTime={a.created_at}>{new Date(a.created_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</time>
-          {a.is_demo && <Chip tone="strong">Synthetic demo data</Chip>}
+          {!example && <time dateTime={a.created_at}>{new Date(a.created_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</time>}
+          {a.is_demo && <Chip tone="strong">{example ? "Example, synthetic lifter" : "Synthetic demo data"}</Chip>}
         </p>
-        {subject && <button type="button" className="btn btn-quiet btn-sm share-open" onClick={() => setSharing(true)}>Share</button>}
+        {subject && !example && <button type="button" className="btn btn-quiet btn-sm share-open" onClick={() => setSharing(true)}>Share</button>}
         <h1>{reps.length ? headline : "No rep was found in this clip"}</h1>
         {reps.length > 0 && detail && <p className="find-detail">{detail}</p>}
         {(cause || stall != null) && (
@@ -196,7 +198,12 @@ function Analysis({ analysis: a }: { analysis: SetAnalysis }) {
               </div>
             )}
             {cause && <div><dt>Points to</dt><dd>{cause.title}</dd></div>}
-            {cause && <Fix id={a.id} />}
+            {cause && (example ? (
+              <div>
+                <dt>Your turn</dt>
+                <dd><span>Film a set to find your own fix</span><ButtonLink size="sm" href="/film">Film a set</ButtonLink></dd>
+              </div>
+            ) : <Fix id={a.id} />)}
           </dl>
         )}
         {blocking.map((i) => <Notice key={i.code} tone="warn">{i.message}</Notice>)}
@@ -279,7 +286,7 @@ function Analysis({ analysis: a }: { analysis: SetAnalysis }) {
         </section>
       )}
 
-      <DeleteAnalysis id={a.id} />
+      {!example && <DeleteAnalysis id={a.id} />}
       {sharing && <Suspense fallback={null}><ShareSheet open analysis={a} clip={clip ?? null} onClose={() => setSharing(false)} /></Suspense>}
     </Page>
   );

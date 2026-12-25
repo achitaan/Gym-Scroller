@@ -13,6 +13,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
+from .. import demo
 from ..contracts import (
     Experiment,
     ExperimentStatus,
@@ -65,6 +66,9 @@ _NOTHING_ELSE = re.compile(r"[^.;]*\bchange nothing else\b[^.;]*[.;]?", re.IGNOR
 async def suggest_test(call: Call, set_id: str, why: str, change: OtherChange | None) -> ExperimentStored:
     why = checked(why, "reason", 10, 400)
     stored = await call.stored_set(set_id)
+    if stored.id == demo.EXAMPLE_ID:
+        raise AppError(422, "example", "Nothing was saved. The example shows a synthetic lifter, so it cannot be the "
+                                       "reason to change the user's training. They film a set of their own first.")
     source = call.visible(stored)
     now, templates, progress = datetime.now(UTC), [], None
     if call.training:

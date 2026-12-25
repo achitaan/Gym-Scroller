@@ -6,6 +6,7 @@ import { Button, Chip, Link, navigate, Notice, NumberField, Page, Segmented, Spi
 import type { PlateSeed, TrackProgress } from "@/vision";
 import { OUTCOME_LABEL, OutcomeMark } from "@/viz/VelocityTrace";
 import { saveClip } from "./clips";
+import { EXAMPLE_PAGE } from "./example";
 import { MIN_SCALE_SCORE, PlateMarker } from "./PlateMarker";
 import { type BarWeight, setLinks, weightFrom, weightOn } from "./setLinks";
 import "./film.css";
@@ -74,7 +75,22 @@ function Guide() {
 function PastSets({ items, loading }: { items: SetAnalysis[] | undefined; loading: boolean }) {
   const { weight } = useUnits();
   if (!items) return loading ? <Spinner label="Loading your analysed sets" /> : null;
-  if (items.length === 0) return null;
+  if (items.length === 0) {
+    return (
+      <section className="stack">
+        <h2>No clip at hand?</h2>
+        <ul className="past">
+          <li>
+            <Link href={EXAMPLE_PAGE}>
+              <svg width="16" height="16" viewBox="-8 -8 16 16" aria-hidden="true"><OutcomeMark outcome="failed" r={6.5} /></svg>
+              <span><strong>See an example set</strong><span className="quiet"> A squat, last rep missed</span></span>
+              <Chip>Synthetic</Chip>
+            </Link>
+          </li>
+        </ul>
+      </section>
+    );
+  }
   return (
     <section className="stack">
       <h2>Analysed sets</h2>

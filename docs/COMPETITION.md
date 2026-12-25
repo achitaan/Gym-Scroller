@@ -2,41 +2,54 @@
 
 Everything needed to enter Second Attempt in Hevy Labs. Copy the answers, check the list at the end, submit.
 
-**What we could not read.** `www.hevyapp.com` answers automated requests with a bot challenge, and we did not try to get past it.
-So nobody here has read the [rules page](https://www.hevyapp.com/labs/rules/) itself. What this page says about it comes from
-search excerpts. We have not seen the questions in the intake form either. Read both before you submit.
+**Where this comes from.** The rules below are a summary that the entrant copied from the
+[rules page](https://www.hevyapp.com/labs/rules/) on 25 December 2026. The page itself answers automated requests with a bot challenge,
+so its full text was not checked here. We have not seen the questions in the intake form. If something here is unclear, the page
+decides.
 
-## The facts
+## The rules, and where we stand
 
-From Hevy itself, <https://developers.hevy.com/labs>, read 25 December 2026:
+| Rule | What it asks | Where we stand |
+|---|---|---|
+| 1 | 18 or older, with a Hevy account. **One category per project, one app per developer account** | You check the first. Enter **Best AI & Agents**, see below. Register one app only, also for your own tests |
+| 2 | OAuth app, tested, **with the approval it needs**, submitted by **16 January 2027, 23:59 PST** | Built. Registering, testing and approval are still to do |
+| 3, 4 | A creative integration. AI-assisted work and existing projects are allowed | Fits |
+| 5 | Working access, **testing instructions**, documentation. Judges connect their own accounts | [TESTING.md](TESTING.md). Every account can open an example set, also one without a barbell lift in its log |
+| 6 | You keep your code. Permissions for what others made | [THIRD_PARTY.md](../THIRD_PARTY.md): every model, font and package has a licence that allows this use |
+| 7 | At most three awards and €5,000 for one project, of €11,000 | - |
+| 8 | What the judges score | Next section |
+| 9 | Community Choice: most genuine connected accounts by 19 January, 23:59 PST | Possible only after approval, because of the limit of 10 accounts. Never use made-up accounts |
+| 10 | No plagiarism, misrepresentation, hidden data collection, exposed keys, going around the API, training on Hevy data, selling data | See the table at the end. The synthetic lifter is labelled on every page: say so in the form too |
+| 12 | Winners on 20 January. Paid in euro by bank transfer after checks of eligibility, bank and tax details | Have them ready |
+| 13 | You keep the project running afterwards. Access to the API is not guaranteed | Plan for the cost of the server |
+| 14 | Help in the Hevy Discord and the developer portal | Two questions to ask are below |
 
-- Entries are open from 16 December 2026 to **16 January 2027**. Winners are announced on 20 January 2027.
-- You build on the Hevy API with an OAuth app. It works for 10 Hevy accounts straight away, before any review.
-- The judges use it with their own accounts: "test it with friends and build it for a stranger".
-- To enter you need a live link or install the judges can use, a repository and three screenshots.
-- You enter through the [intake form](https://form.typeform.com/to/CEbSAyiA), or by asking for review on your app's page and ticking
-  "Include my app in Hevy Labs".
-- €11,000 in prizes across several categories.
+**Which category.** Best AI & Agents. The rules want AI that leaves the user in control and shows its reasoning, which is what this
+app is built around. Search excerpts say that Staff Favorite needs no application of its own and that the Hevy team picks it, so one
+category should not rule it out.
 
-From search excerpts of the rules page. Check each one:
+**Ask in the Hevy Discord, today:**
 
-- Eight awards. Among them: Staff Favorite €2,500, Community Choice €1,500, Best AI & Agents Project €1,000.
-- One project can win at most three awards and €5,000.
-- Staff Favorite has no separate application. The Hevy team looks for craft, ambition and a clear fit with Hevy.
-- Best AI & Agents wants "AI that goes beyond a chat with Hevy connected": useful, shows its reasoning, and the user stays in
-  control of every change to their account.
-- Community Choice goes to the entry with the most connected Hevy users. The 10 account limit caps this until the app is approved,
-  so apply for review early.
-- Existing projects may enter. You keep ownership of your code.
+1. Does the app have to be approved by 16 January, or is it enough to have applied? How long does a review take?
+2. Can an entry in Best AI & Agents also win Staff Favorite and Community Choice?
 
-From two other entrants who quote the rules in their public repositories
-([NextSet Insight](https://github.com/sunnccc/nextset-insight), [Plateau Detective](https://github.com/yasmeera/hevy-plateau-detective)).
-Check these too:
+**Keep places free for the judges.** Until the app is approved it works for 10 Hevy accounts, and the judges use their own. You and
+your friends take some of those places.
 
-- The deadline is 23:59 Pacific time on 16 January.
-- Registering the OAuth app does not need Hevy Pro. Hevy's own page says that Pro is needed for the personal API key and its
-  webhooks.
-- Prizes are paid by bank transfer in euro, and winners' eligibility is verified.
+From Hevy's [competition page](https://developers.hevy.com/labs), read 25 December 2026: to enter you need a live link or install, a
+repository and three screenshots. You enter through the [intake form](https://form.typeform.com/to/CEbSAyiA), or by asking for review on
+your app's page and ticking "Include my app in Hevy Labs". The second way asks for review and enters at once.
+
+## What the judges score, and where they see it
+
+| Criterion | Show them |
+|---|---|
+| Visualization | A filmed set: clip, speed curve, 3D view and bar path on one clock, and the missed rep over the best one |
+| Usefulness | **Today**: one thing to do, from their own log |
+| Niche relevance | Three lifts, nine attempts, a missed opener. For powerlifters, and it says so |
+| Entertainment | The call: you, the app and your AI each name a chance, and the next workout decides. And the sound of a missed rep |
+| Actionable insights | A finding becomes one test with its pass mark fixed first, and then an exact edit to a routine |
+| Meaningful AI | Your own Claude reads measurements that no training log holds, cites each one, argues against the app, and cannot apply anything |
 
 ## Draft answers
 
@@ -142,7 +155,9 @@ so in the form.
 
 ## Only you can do these
 
-- [ ] **Read the rules page and the intake form yourself**, in a browser. Fix this page where it is wrong.
+In this order. Approval takes time that you do not control, so the first seven come before everything else.
+
+- [ ] **Read the intake form**, and ask the two questions above in the Hevy Discord.
 - [ ] **Put this project in its own GitHub repository** and link to it in the form.
 - [ ] **Deploy** by following [DEPLOYMENT.md](DEPLOYMENT.md). You need a host with HTTPS and PostgreSQL.
 - [ ] **Register the OAuth app** at <https://developers.hevy.com/apps>. This should not need Hevy Pro. The redirect URI must be exactly
@@ -150,13 +165,17 @@ so in the form.
 - [ ] **Set your contact address** as `VITE_CONTACT_EMAIL` in `.env`, then open `/privacy` and check that it shows.
 - [ ] **Log in with your own Hevy account.** The login has only been tested against a stand-in, never against Hevy itself. Check that
   your workouts arrive, apply one routine edit, look at it in Hevy, then disconnect and check that your data is gone.
+- [ ] **Ask Hevy to review the app**, as soon as your own login works.
 - [ ] **Film a real lift on your own phone.** The app has not been tested on real gym footage. Film from the side, keep the phone
   still, and show the whole plate. Check that the ring sits on the plate and that the rep count is right.
 - [ ] **Connect your own Claude, and ChatGPT if your plan allows it.** Follow step 5 in DEPLOYMENT.md. The connection has only been tested
   with the official client library, never with the two apps. Read their answers as a sceptic, and check one note.
-- [ ] **Ask two or three friends** to connect their accounts, so that a stranger's log has been tried.
+- [ ] **Ask two friends** to connect their accounts, so that a stranger's log has been tried. Not more before the app is approved:
+  the judges need places too.
+- [ ] **Fill in YOUR_LINK and YOUR_CONTACT** in [TESTING.md](TESTING.md), follow it once from start to end, and put its link in the form.
 - [ ] **Check for secrets.** No keys, tokens or `.env` file in the repository or the form.
-- [ ] **Take the screenshots, submit the form, and apply for the app review** before 16 January 2027.
+- [ ] **Take the screenshots and submit** before 16 January 2027, 23:59 PST. Do not wait for the last day.
+- [ ] **Keep the server running** until the winners are announced on 20 January, and after that.
 
 ## Where the developer terms are met
 

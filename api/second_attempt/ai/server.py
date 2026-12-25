@@ -12,7 +12,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel, Field, ValidationError
 
-from .. import __version__
+from .. import __version__, demo
 from ..contracts import Lift, MeetRequest
 from ..errors import AppError, invalid
 from ..routes import calls
@@ -66,6 +66,9 @@ HOW_TO_WORK = [
     "Offer one next step: film again, suggest_test, or a note with the point that matters most.",
 ]
 
+NOTHING_FILMED = (
+    "The user has not filmed this yet. They do that in Second Attempt, then you can read it. To show them what you "
+    f"could say, offer the set_id {demo.EXAMPLE_ID}: a synthetic lifter, not the user. Tell them so.")
 SetId = Annotated[str, Field(max_length=200, description="set_id from overview or list_filmed_sets")]
 TestId = Annotated[str, Field(max_length=200, description="test_id from list_tests")]
 Ref = Annotated[str, Field(max_length=200)]
@@ -151,7 +154,7 @@ def build(services: Services, provider: Provider) -> MCPServer:
         answer = views.Overview(
             sharing=views.Sharing(training="not shared" if why_not else "shared", why_not=why_not),
             demo="This is the demo: a made-up lifter. Say so when you quote numbers." if user.is_demo else None,
-            newest_filmed_sets=filmed, how_to_work=HOW_TO_WORK,
+            newest_filmed_sets=filmed, nothing_filmed=None if filmed else NOTHING_FILMED, how_to_work=HOW_TO_WORK,
             notes=f"Notes left here by {by}: {len(left)}.",
             newest_note=views.NoteLine(title=left[0].title, left_by=left[0].author) if left else None)
         if why_not:
@@ -176,7 +179,7 @@ def build(services: Services, provider: Provider) -> MCPServer:
         return views.FilmedSets(
             sets=[views.set_line(call.visible(a), call.unit, call.hidden_load(a)) for a in found[:MAX_SETS]],
             more=len(found) > MAX_SETS,
-            note=None if found else "Nothing filmed yet. The user films a set in Second Attempt, then you can read it.")
+            note=None if found else NOTHING_FILMED)
 
     @tool("Read a filmed set")
     async def get_filmed_set(call: Call, set_id: SetId) -> views.FilmedSet:

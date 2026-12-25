@@ -6,6 +6,7 @@ import { Button, Link, useToast, useUnits } from "@/ui";
 import { ago } from "@/ui/dates";
 import { LIFT_NAME } from "@/ui/words";
 import { EvidenceList } from "../shared";
+import { EXAMPLE } from "../film/example";
 import { Words } from "./Words";
 import { inPlainText, origin, partsOf } from "./noteText";
 
@@ -53,9 +54,9 @@ export function Note({ note, onRep, place = "coach" }: { note: CoachNote; onRep?
         <p dir="auto"><Words text={note.body} evidence={note.evidence} onFigure={show} /></p>
       </blockquote>
       {note.evidence.length > 0 && <EvidenceList items={note.evidence} onRep={onRep} cited={cited ? { id, lit } : undefined} linked={[`analysis:${note.analysis_id}`, `test:${note.experiment_id}`]} />}
-      <p className="quiet">Written {ago(note.created_at)}{note.lift && place === "coach" && `, about your ${LIFT_NAME[note.lift].toLowerCase()}`}.</p>
+      <p className="quiet">Written {ago(note.created_at)}{note.lift && place === "coach" && note.analysis_id !== EXAMPLE && `, about your ${LIFT_NAME[note.lift].toLowerCase()}`}.</p>
       <div className="row">
-        {place !== "set" && note.analysis_id && <Link href={`/film/${encodeURIComponent(note.analysis_id)}`} className="note-link">Open the filmed set</Link>}
+        {place !== "set" && note.analysis_id && <Link href={`/film/${encodeURIComponent(note.analysis_id)}`} className="note-link">{note.analysis_id === EXAMPLE ? "Open the example set" : "Open the filmed set"}</Link>}
         {place !== "test" && note.experiment_id && <Link href={`/tests/${encodeURIComponent(note.experiment_id)}`} className="note-link">Open the test</Link>}
         {asking === "yes" ? (
           <>

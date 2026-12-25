@@ -12,6 +12,7 @@ import { CallTeaser } from "./calls/Teaser";
 import { quoted, theApp } from "./coach/appName";
 import { isUnseen, newestFirst, notesSeen, suggestedEdits, suggestedTests } from "./coach/prompts";
 import { inPlainText } from "./coach/noteText";
+import { EXAMPLE_PAGE } from "./film/example";
 import { mostLogged, type TopSet } from "./mostLogged";
 import { EvidenceList, Limits, Loaded } from "./shared";
 
@@ -239,7 +240,7 @@ function OtherExercises() {
                 })}
               </ul>
             ) : <p className="muted">No sets with a weight or reps in your last {plural(ws.length, "workout")}.</p>}
-            <p className="quiet measure-col" style={{ marginTop: 16 }}>Heaviest set per session, from your last {plural(ws.length, "workout")}. Filming, tests and meet plans cover the barbell squat, bench press and deadlift only. None was recognised in your log. Custom exercises are matched by their English names.</p>
+            <p className="quiet measure-col" style={{ marginTop: 16 }}>Heaviest set per session, from your last {plural(ws.length, "workout")}. Filming, tests and meet plans cover the barbell squat, bench press and deadlift only. None was recognised in your log. Custom exercises are matched by their English names. <Link href={EXAMPLE_PAGE}>See an example of a filmed set</Link></p>
           </>
         );
       }}

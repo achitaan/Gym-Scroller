@@ -11,7 +11,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, File, Form, UploadFile
 
-from .. import analysis
+from .. import analysis, demo
 from ..contracts import AnalyseRequest, Experiment, Lift, RepOutcome, SetAnalysis, UnitSystem
 from ..errors import AppError, invalid, not_found
 from ..intelligence import experiments
@@ -136,6 +136,8 @@ def _no_vision() -> AppError:
 
 @router.get("/analyses/{analysis_id}")
 async def get_one(analysis_id: str, ctx: Ctx) -> SetAnalysis:
+    if analysis_id == demo.EXAMPLE_ID:
+        return await demo.example()
     found = await ctx.repo.analysis(analysis_id)
     if found is None:
         raise not_found("This analysis")
@@ -152,6 +154,8 @@ async def delete_one(analysis_id: str, ctx: Ctx) -> None:
 @router.post("/analyses/{analysis_id}/experiment")
 async def design_experiment(analysis_id: str, ctx: Ctx) -> Experiment:
     """A draft. Nothing is stored until the user accepts it with POST /experiments."""
+    if analysis_id == demo.EXAMPLE_ID:
+        raise AppError(422, "example", "This set belongs to a synthetic lifter. Film one of yours to test a change.")
     source, now = await get_one(analysis_id, ctx), datetime.now(UTC)
     progress = (await progress_by_lift(ctx.repo, now))[source.lift]
     draft = experiments.design(source, progress, await ctx.repo.templates(), now, str(uuid.uuid4()),

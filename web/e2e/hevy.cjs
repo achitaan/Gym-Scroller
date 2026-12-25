@@ -163,6 +163,15 @@ async function main(browser) {
     same(await max.post(`/proposals/${proposal.id}/apply`), 404, "no access to another lifter's edit");
   });
 
+  await step("somebody who filmed nothing can open an example that is not theirs", async () => {
+    await max.page.goto(`${app}/film`);
+    await max.page.getByRole("link", { name: /See an example set/ }).click();
+    await max.page.getByText("Example, synthetic lifter").waitFor();
+    await max.page.getByRole("heading", { name: "Rep 4 failed at about 39% of the way up." }).waitFor();
+    for (const name of ["Test a fix", "Share", "Delete"]) same(await max.page.getByRole("button", { name }).count(), 0, `buttons called ${name}`);
+    same(await max.get("/analyses"), [], "their filmed sets");
+  });
+
   await step("access removed inside Hevy ends the session here", async () => {
     await act("revoke", { user: "kilos" });
     await max.page.goto(`${app}/account`);

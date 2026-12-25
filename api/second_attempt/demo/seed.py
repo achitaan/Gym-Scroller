@@ -5,7 +5,7 @@ import asyncio
 import random
 import threading
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 
@@ -30,6 +30,7 @@ from .lifter import BENCH_CHANGE_WEEK, SEED, WEEKS, body_weights, routines, work
 
 CLIP = Path(__file__).with_name("tracked_demo.json")      # tracked from a rendered clip, not from a person
 CALLED = {Lift.squat: range(21, 27), Lift.bench: [24], Lift.deadlift: [24]}     # weeks whose top set was called
+EXAMPLE_ID, EXAMPLE_KG = "example", 160.0
 OWN_NUMBERS = [0.7, 0.75, 0.8, 0.85, 0.9, 0.95]                                 # what the synthetic lifter draws from
 
 
@@ -73,6 +74,20 @@ async def fill(repo: Repo, demo: Demo) -> None:
         await repo.save_analysis(demo.filmed)
     for call in demo.called:
         await repo.save_call(call)
+
+
+@lru_cache(maxsize=1)
+def _example() -> SetAnalysis:
+    tracked = TrackedSet.model_validate_json(CLIP.read_bytes())
+    result = analysis.analyse_set(AnalyseRequest(tracked=tracked, load_kg=EXAMPLE_KG), id=EXAMPLE_ID,
+                                  now=datetime.now(UTC))
+    return result.model_copy(update={"is_demo": True})
+
+
+async def example() -> SetAnalysis:
+    """The rendered clip for people who have not filmed anything. It is read, never stored: no account holds it, so
+    nothing that is worked out for a user can rest on it."""
+    return await asyncio.to_thread(_example)
 
 
 def _finished_experiment(logged: list[Workout], now: datetime) -> Experiment | None:

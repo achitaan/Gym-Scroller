@@ -142,6 +142,7 @@ class FilmedSet(Out):
     lift: Lift
     added_on: date
     open_in_app: str
+    synthetic: str | None = None
     load_is_hidden: str | None = None
     readings: list[Reading]
     reps: list[RepView]
@@ -207,7 +208,8 @@ def filmed_set(a: SetAnalysis, pounds: bool | None, page: str, hidden_load: str 
         missing.append(NotMeasured(why=_OTHER_CLIP, what=["Comparison with a faster rep"]))
     return FilmedSet(
         set_id=a.id, lift=a.lift, added_on=a.created_at.date(), open_in_app=f"{page}/film/{a.id}",
-        load_is_hidden=hidden_load, readings=readings,
+        synthetic="Drawn by a program and tracked like a real clip. Not the user: say so when you quote it."
+        if a.is_demo else None, load_is_hidden=hidden_load, readings=readings,
         reps=reps, causes=causes, comparison=comparison, speed_curve=_curve(a),
         video_problems=[Problem(ref=ref, severity=issue.severity, message=issue.message) for ref, issue in zip(
             (r for r in facts if r.startswith(f"{base}/problem/")), a.issues, strict=True)],
@@ -480,6 +482,7 @@ class Overview(Out):
     units: str | None = None
     training_read_from_hevy: str | None = None
     newest_filmed_sets: list[SetLine]
+    nothing_filmed: str | None = None
     open_tests: list[ExperimentLine] | None = None
     waiting_for_the_user: list[SuggestionLine] | None = None
     calls_without_your_number: list[OpenCall] | None = None

@@ -5,6 +5,7 @@ import uuid
 from datetime import UTC, datetime
 from difflib import get_close_matches
 
+from .. import demo
 from ..contracts import CoachNote, Evidence, Lift, SetAnalysis
 from ..errors import AppError, invalid
 from ..security import Quota
@@ -87,6 +88,10 @@ async def leave_note(call: Call, daily: Quota, title: str, body: str, refs: list
     sets, tests = (list(dict.fromkeys(name for kind, name in named if kind == k)) for k in ("set", "test"))
     set_id = set_id or (sets[0] if len(sets) == 1 else None)
     test_id = test_id or (tests[0] if len(tests) == 1 else None)
+    about_example = [name == demo.EXAMPLE_ID for name in (*sets, *([set_id] if set_id else []))]
+    if any(about_example) and (not all(about_example) or test_id or any(kind == "lift" for kind, _ in named)):
+        raise invalid("Nothing was saved. The example shows a synthetic lifter. Keep it apart from what belongs to the "
+                      "user.")
     filmed = {name: await call.filmed_set(name) for name in dict.fromkeys([*sets, *([set_id] if set_id else [])])}
     test = None
     if test_id:
@@ -104,7 +109,7 @@ async def leave_note(call: Call, daily: Quota, title: str, body: str, refs: list
         id=str(uuid.uuid4()), created_at=datetime.now(UTC), author=call.app_name, author_kind=call.kind,
         connection_id=call.connection_id, title=title, body=body, evidence=evidence,
         lift=lift or (next(iter(lifts)) if len(lifts) == 1 else None), analysis_id=about.id if about else None,
-        experiment_id=test.id if test else None, is_demo=call.ctx.user.is_demo)
+        experiment_id=test.id if test else None, is_demo=call.ctx.user.is_demo or bool(about and about.is_demo))
     async with call.ctx.services.write_locks(call.ctx.user.id):
         notes = await call.repo.notes()
         if replaces:

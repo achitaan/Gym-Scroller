@@ -11,6 +11,7 @@ from mcp.server.auth.middleware.auth_context import get_access_token
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
+from .. import demo
 from ..contracts import (
     CoachNote,
     Experiment,
@@ -62,7 +63,10 @@ class Call:
 
     async def stored_set(self, set_id: str) -> SetAnalysis:
         """With everything in it. Only what `visible` returns may go out."""
-        found = await self.repo.analysis(set_id.strip().removeprefix("set:").partition("/")[0])
+        wanted = set_id.strip().removeprefix("set:").partition("/")[0]
+        if wanted == demo.EXAMPLE_ID:
+            return await demo.example()
+        found = await self.repo.analysis(wanted)
         if found is None:
             raise AppError(404, "not_found", "There is no filmed set with this id. Call list_filmed_sets for the ids.")
         return found

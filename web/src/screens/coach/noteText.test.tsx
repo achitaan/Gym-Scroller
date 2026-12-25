@@ -49,6 +49,7 @@ describe("the words of an AI app", () => {
     expect(by([])).toContain("no figure");
   });
   it("says of an app we do not know that it is one, and that it needs no password", () => {
+    expect(origin({ author: "Claude", author_kind: "claude", analysis_id: "example", evidence: [{ text: "", source: "video" } as Evidence] })).toContain("not from you");
     expect(origin({ author: "Second Attempt", author_kind: "other", evidence: [] })).toBe(
       "Words by the connected app “Second Attempt”, not checked by us. It names no figure from your data. We never ask for a password, and it does not need one.");
   });

@@ -84,6 +84,7 @@ Add a folder name at the end to save three screenshots.
 - [Architecture, interfaces and data rules](docs/ARCHITECTURE.md)
 - [Evaluation: method, numbers and what goes wrong](docs/EVALUATION.md)
 - [Deployment](docs/DEPLOYMENT.md)
+- [How to test it, for judges](docs/TESTING.md)
 - [Hevy Labs submission kit](docs/COMPETITION.md)
 
 ## Models and licences
