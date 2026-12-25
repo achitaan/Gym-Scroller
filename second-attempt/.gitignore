@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.venv/
+__pycache__/
+*.egg-info/
+*.db
+.env
+/models/*
+!/models/README.md
+web/public/models/
+web/public/wasm/
+eval/data/
+.pytest_cache/
+.ruff_cache/
+test-results/
