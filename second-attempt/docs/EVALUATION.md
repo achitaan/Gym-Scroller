@@ -80,6 +80,24 @@ Over all simulated conditions, none of 4497 made reps was called failed, and one
 The server took 2 to 5 seconds of compute per second of video on a busy CPU, so a 30 second set takes one to two and a half
 minutes.
 
+## Are the tests, trends and meet odds honest?
+
+`python -m eval.intelligence.run --out eval/results` simulates lifters whose true strength is known (160 per row, two seeds, about
+15 seconds). The full tables are in [`eval/results/intelligence.md`](../eval/results/intelligence.md).
+
+| Claim | Result |
+|---|---|
+| A change that does nothing is called helpful | 1 to 6% of tests |
+| A real 5% gain is found, 6 sessions | 51 to 62%, and 34% when good and bad spells are large |
+| A real 2.5% gain is found, 6 sessions | 11 to 24%. The usual answer is "too close to call" |
+| A lifter who is not changing is called "no clear change" | 88 to 96% |
+| A lifter gaining 0.5% a week is called "no clear change" | 32%, or 48% when training once a week |
+| Predicted and simulated chance of making a lift | 83% and 83% |
+| The same, for a log without any RPE | 45% and 71%: too cautious, and the plan says so |
+
+A break of more than three weeks inside a test always ends without a verdict. So the app rarely credits a useless change, but it misses most small gains. How much lifters vary from day to day in this simulation is
+our assumption, not a measurement.
+
 ## What goes wrong
 
 - **Losing the bar for half a second or more costs reps.** With one 0.5 s gap inside a rep, only 68% of sets had the

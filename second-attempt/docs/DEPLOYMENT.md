@@ -26,7 +26,7 @@ Then edit `.env`:
 
 | Variable | Value |
 |---|---|
-| `SA_ENV` | `production`. The example says `development`, which skips the checks below |
+| `SA_ENV` | `production`. The example says `development`, which skips the checks below. Compose always uses `production` |
 | `SA_PUBLIC_URL` | `https://YOUR_HOST`, no slash at the end |
 | `SA_HEVY_CLIENT_ID`, `SA_HEVY_CLIENT_SECRET` | from step 1. Without them the server runs, but only the synthetic lifter works |
 | `SA_TRUSTED_PROXIES` | how many proxies stand in front of the server, usually `1`. The limit on new demo accounts per address depends on it |
@@ -43,17 +43,13 @@ exposed.
 ## 3. Run
 
 ```bash
-docker compose build --build-arg VITE_CONTACT_EMAIL=you@example.com
+docker compose up -d --build
 ```
 
-```bash
-docker compose up -d
-```
+Set `VITE_CONTACT_EMAIL` in `.env` first. It is the contact on the privacy page, and it is built into the web app, so rebuild after
+you change it. Without it the page says that no contact is set. If you build without compose, pass it as a build argument.
 
-`VITE_CONTACT_EMAIL` is the contact on the privacy page. It is built into the web app, so setting it in `.env` does nothing.
-Without it the page says that no contact is set. Set it before other people use the app.
-
-Add `--build-arg WITH_VISION=1` to include the server tracker (about 250 MB more). No screen of the app uses it today; it answers
+Set `WITH_VISION=1` in the same way to include the server tracker (about 250 MB more). No screen of the app uses it today; it answers
 `POST /api/analyses/upload`, which is 501 without it.
 
 Database migrations run at every start. The app listens on port 8000 over plain http, so put a proxy with a certificate in front.

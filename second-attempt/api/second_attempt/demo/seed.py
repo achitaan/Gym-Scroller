@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import asyncio
+import threading
+from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import lru_cache
 from pathlib import Path
 
 from .. import analysis
@@ -17,17 +20,42 @@ from .lifter import BENCH_CHANGE_WEEK, WEEKS, body_weights, routines, workouts
 CLIP = Path(__file__).with_name("tracked_demo.json")      # tracked from a rendered clip, not from a person
 
 
-async def fill(repo: Repo, now: datetime) -> None:
-    logged = workouts(now)
-    await repo.save_workouts(logged)
+@dataclass(frozen=True)
+class Demo:
+    hour: datetime
+    logged: list[Workout]
+    finished: Experiment | None
+    filmed: SetAnalysis | None
+
+
+_one_at_a_time = threading.Lock()
+
+
+@lru_cache(maxsize=2)
+def _build(hour: datetime) -> Demo:
+    logged = workouts(hour)
+    return Demo(hour, logged, _finished_experiment(logged, hour), _filmed_set(logged, hour) if CLIP.is_file() else None)
+
+
+def _shared(hour: datetime) -> Demo:
+    with _one_at_a_time:
+        return _build(hour)
+
+
+async def prepare(now: datetime) -> Demo:
+    """About a second of computing, shared by everyone who starts the demo within the hour. Needs no database."""
+    return await asyncio.to_thread(_shared, now.replace(minute=0, second=0, microsecond=0))
+
+
+async def fill(repo: Repo, demo: Demo) -> None:
+    await repo.save_workouts(demo.logged)
     await repo.replace_templates(TEMPLATES)
-    await repo.replace_routines(routines(now))
-    await repo.replace_body_weights(body_weights(now))
-    finished = await asyncio.to_thread(_finished_experiment, logged, now)
-    if finished:
-        await repo.save_experiment(finished)
-    if CLIP.is_file():
-        await repo.save_analysis(await asyncio.to_thread(_filmed_set, logged, now))
+    await repo.replace_routines(routines(demo.hour))
+    await repo.replace_body_weights(body_weights(demo.hour))
+    if demo.finished:
+        await repo.save_experiment(demo.finished)
+    if demo.filmed:
+        await repo.save_analysis(demo.filmed)
 
 
 def _finished_experiment(logged: list[Workout], now: datetime) -> Experiment | None:

@@ -44,7 +44,7 @@ class Services:
     client: HevyClient
     oauth: HevyOAuth
     sync: HevySync
-    demo_quota: Quota = field(default_factory=lambda: Quota(20, 3600))
+    demo_quota: Quota = field(default_factory=lambda: Quota(60, 3600))     # an office shares one address
     user_quotas: dict[str, Quota] = field(default_factory=user_quotas)
     user_slots: UserSlots = field(default_factory=lambda: UserSlots(REQUESTS_AT_ONCE))
     write_locks: UserLocks = field(default_factory=UserLocks)

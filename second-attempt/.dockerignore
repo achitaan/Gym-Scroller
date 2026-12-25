@@ -9,3 +9,10 @@ web/public/models
 web/public/wasm
 **/*.db
 .env
+**/.pytest_cache
+**/.ruff_cache
+api/tests
+docs/*
+!docs/licences
+web/e2e
+web/tests-vision

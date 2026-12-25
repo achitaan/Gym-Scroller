@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && PRECOMPRESS=1 vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "budget": "node e2e/budget.cjs",
     "contracts": "${PYTHON:-python3} ../scripts/gen_contracts.py > /tmp/sa.schema.json && json2ts -i /tmp/sa.schema.json -o src/contracts.gen.ts --unreachableDefinitions --maxItems=-1"
   },
   "dependencies": {

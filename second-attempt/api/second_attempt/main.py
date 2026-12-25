@@ -96,7 +96,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
                   openapi_url=None if settings.is_production else "/api/openapi.json")
     app.state.services = Services(settings, sessions, Signer(settings), client, oauth, HevySync(client, sessions))
     app.add_middleware(BodyLimit, max_upload_mb=settings.max_upload_mb, admit=admit_large_body)
-    app.add_middleware(GZipMiddleware, minimum_size=2000)
+    app.add_middleware(GZipMiddleware, minimum_size=2000, compresslevel=5)     # level 9 costs 7 times the CPU for 1%
     app.add_middleware(ErrorBoundary)
     app.add_middleware(SecurityHeaders, https=settings.secure_cookies)
 

@@ -1,7 +1,9 @@
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import update
 
+from second_attempt import demo
 from second_attempt.contracts import (
     CoachBrief,
     Experiment,
@@ -109,3 +111,12 @@ def test_generator_is_deterministic():
     assert lifter.workouts(now) == lifter.workouts(now)
     squats = [s for w in lifter.workouts(now) for e in w.exercises if e.template_id == "demo-squat" for s in e.sets]
     assert sum(s.type == "failure" for s in squats) == 2
+
+
+async def test_demos_started_in_the_same_hour_share_the_computing_but_not_the_data(harness):
+    now = datetime(2026, 12, 25, 12, 59, tzinfo=UTC)
+    assert await demo.prepare(now) is await demo.prepare(now.replace(minute=1))
+    first, second = harness.browser(), harness.browser()
+    await asyncio.gather(first.demo(), second.demo())
+    assert (await first.delete("/api/analyses/demo-analysis")).status_code == 204
+    assert (await second.get("/api/analyses/demo-analysis")).status_code == 200

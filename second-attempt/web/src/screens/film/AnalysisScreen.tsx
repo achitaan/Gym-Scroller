@@ -94,7 +94,7 @@ function Analysis({ analysis: a }: { analysis: SetAnalysis }) {
 
   const [clip, setClip] = useState<Clip | null>(null);
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
-  const [pane, setPane] = useState<Pane>(a.reconstruction ? "body" : "path");
+  const [pane, setPane] = useState<Pane>(isSeededDemo(a) ? "video" : a.reconstruction ? "body" : "path");
   const showBlob = useCallback((b: Blob) => {
     setClip({ sources: [{ src: URL.createObjectURL(b) }], own: true });
     setPane("video");

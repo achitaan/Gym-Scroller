@@ -1,3 +1,3 @@
-from .seed import fill
+from .seed import fill, prepare
 
-__all__ = ["fill"]
+__all__ = ["fill", "prepare"]

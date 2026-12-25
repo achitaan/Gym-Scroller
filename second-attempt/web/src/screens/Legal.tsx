@@ -52,6 +52,8 @@ export function TermsScreen() {
         <p>You need a Hevy account to connect your own data, and Hevy's own terms still apply to it. You decide what is written to your routines. You can disconnect at any time.</p>
         <h2>Filming</h2>
         <p>Film only yourself or people who agreed to it, and follow the rules of your gym.</p>
+        <h2>Software by others</h2>
+        <p>The models, fonts and libraries in this app keep their own licences. <a href="/licences/THIRD_PARTY.txt">Read the notices</a>.</p>
         <h2>No warranty</h2>
         <p>The service is provided as it is. It may be unavailable or change.</p>
         <h2>Contact</h2>

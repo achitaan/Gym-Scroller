@@ -138,6 +138,7 @@ async def start_demo(request: Request, response: Response, svc: Svc, db: Db, ctx
     if not svc.demo_quota.allow(client_address(request, svc.settings.trusted_proxies)):
         raise AppError(429, "too_many_demos", "Too many demos were started from this network. Try again in an hour.")
     now = datetime.now(UTC)
+    prepared = await demo.prepare(now)          # before the first write, so that nobody waits for our lock meanwhile
     await purge_expired(db, now)
     user = User(id=str(uuid.uuid4()), username="Demo lifter", is_demo=True, units="metric",
                 body_measurements_consent=True, last_sync_at=now, created_at=now, expires_at=now + DEMO_LIFETIME)
@@ -147,7 +148,7 @@ async def start_demo(request: Request, response: Response, svc: Svc, db: Db, ctx
         await _close_session(ctx)
     token = _open_session(svc, db, user.id, DEMO_LIFETIME)
     repo = Repo(db, user.id)
-    await demo.fill(repo, now)
+    await demo.fill(repo, prepared)
     await db.commit()
     set_session_cookie(response, svc, token, DEMO_LIFETIME)
     return await session_view(svc, Context(user, token, db, repo, svc))
