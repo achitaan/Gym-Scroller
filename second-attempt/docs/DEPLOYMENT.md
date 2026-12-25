@@ -20,7 +20,9 @@ only *fetched* when the user ticks the separate consent before connecting. If yo
 cp .env.example .env
 ```
 
-Fill every value. The server refuses to start in production without `SA_TOKEN_KEY`, `SA_SESSION_SECRET` and the Hevy credentials.
+Fill every value. In production the server refuses to start without `SA_TOKEN_KEY`, a
+`SA_SESSION_SECRET` of at least 32 characters, an https `SA_PUBLIC_URL` and a PostgreSQL `SA_DATABASE_URL`, and says which is wrong.
+Without the Hevy credentials it runs, but only the synthetic lifter works.
 `SA_TOKEN_KEY` encrypts stored tokens: losing it disconnects everyone, leaking it with the database exposes tokens.
 
 ## 3. Run
