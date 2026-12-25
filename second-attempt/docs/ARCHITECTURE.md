@@ -108,9 +108,11 @@ except `/auth/demo` and the webhook. Errors: `ApiError` body with a proper statu
 
 | From `backend/src/calculation_service.py` | Fate |
 |---|---|
-| `_smooth`, `_trapz_integrate`, `_linear_detrend`, `_resample_to` | ported to `analysis/signal.py` |
+| `_smooth`, `_linear_detrend`, `_resample_to` | ported to `analysis/signal.py`; the detrend became `linear_trend`, used to find camera drift |
+| `_trapz_integrate` | not needed: the camera measures position directly, so velocity is a derivative, not an integral |
 | `_dtw_distance` | ported, extended with path recovery and a Sakoe-Chiba band |
-| `_align_to_peak`, `_curve_features`, post-sticking-region gain, plateau fraction, LPVR | ported to `comparison.py` / `biomechanics.py` |
+| `_curve_features`, post-sticking gain, late velocity (LPVR) | ported to `biomechanics.py` (sticking region) and `comparison.py` |
+| `_align_to_peak` | replaced by DTW with path recovery, which aligns the whole curve |
 | Active-island rep segmentation, `min_len`/`min_gap` | idea kept; now runs on signed measured velocity with displacement gates |
 | velocity loss % | kept |
 | `_ReferenceProfiles` (stylised sine curves) | **dropped**: an invented ideal. The reference is now the lifter's own best rep |

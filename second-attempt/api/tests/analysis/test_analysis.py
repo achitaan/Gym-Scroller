@@ -1,0 +1,388 @@
+"""All expected values come from the simulator's position function, never from the analysis itself."""
+from __future__ import annotations
+
+import time
+from datetime import UTC, date, datetime
+
+import numpy as np
+import pytest
+
+from second_attempt.analysis import analyse_set
+from second_attempt.analysis.comparison import dtw
+from second_attempt.analysis.segmentation import segment
+from second_attempt.analysis.signal import local_cubic
+from second_attempt.analysis.trajectory import build_trajectory
+from second_attempt.contracts import (
+    AnalyseRequest,
+    BarSample,
+    FailurePattern,
+    Lift,
+    LoggedSet,
+    RepOutcome,
+    SetAnalysis,
+    SimilarSet,
+)
+from tests.analysis.simulate import simulate_set
+
+NOW = datetime(2026, 12, 25, tzinfo=UTC)
+LIFTS = list(Lift)
+
+
+def analyse(tracked, load=100.0, **kw) -> SetAnalysis:
+    return analyse_set(AnalyseRequest(tracked=tracked, load_kg=load), id="a1", now=NOW, **kw)
+
+
+def outcomes(analysis):
+    return [r.outcome.value for r in analysis.reps]
+
+
+# ---------- signal ----------
+def test_local_cubic_reproduces_a_cubic_on_irregular_timestamps():
+    t = np.sort(np.random.default_rng(0).uniform(0, 3, 120))
+    grid = np.linspace(0.3, 2.7, 50)
+    fit = local_cubic(t, (t**3 - 2 * t)[:, None], grid)
+    np.testing.assert_allclose(fit.value[:, 0], grid**3 - 2 * grid, atol=1e-6)
+    np.testing.assert_allclose(fit.velocity[:, 0], 3 * grid**2 - 2, atol=1e-5)
+    np.testing.assert_allclose(fit.acceleration[:, 0], 6 * grid, atol=1e-3)
+
+
+def test_height_is_up_positive_and_velocity_matches_truth():
+    tracked, truth = simulate_set("squat", 3)
+    tr = build_trajectory(tracked)
+    error = np.array(tr.v_mps) - np.interp(tr.t, truth.t, truth.v_mps)
+    assert np.sqrt(np.mean(error**2)) < 0.04
+    assert np.ptp(tr.y_m) == pytest.approx(truth.reps[0].rom_m, abs=0.02)
+    assert np.corrcoef(tr.y_m, np.interp(tr.t, truth.t, truth.y_m))[0, 1] > 0.999
+
+
+def test_short_gap_is_interpolated_and_flagged():
+    tracked, truth = simulate_set("bench", 2, gaps=[(1.2, 1.45)])
+    tr = build_trajectory(tracked)
+    t, seen = np.array(tr.t), np.array(tr.tracked)
+    assert not seen[(t > 1.26) & (t < 1.40)].any() and seen[(t < 1.1) | (t > 1.6)].all()
+    inside = (t > 1.2) & (t < 1.45)
+    assert np.abs(np.array(tr.v_mps) - np.interp(t, truth.t, truth.v_mps))[inside].max() < 0.15
+
+
+def test_tracker_jumps_and_dropped_frames_do_not_change_the_reps():
+    tracked, truth = simulate_set("squat", 4)
+    rng = np.random.default_rng(3)
+    for f in tracked.frames:
+        if rng.random() < 0.15:
+            f.bar = BarSample(x=None, y=None, score=0)
+        elif rng.random() < 0.02:
+            f.bar.y -= 180
+    result = analyse(tracked)
+    assert outcomes(result) == ["completed"] * 4
+    for rep, true in zip(result.reps, truth.reps, strict=True):
+        assert rep.mean_velocity.value == pytest.approx(true.mean_velocity, rel=0.12)
+
+
+# ---------- segmentation ----------
+@pytest.mark.parametrize("lift", LIFTS)
+@pytest.mark.parametrize("options", [
+    dict(reps=5, walkout=True, rerack=True), dict(reps=1), dict(reps=3, pause_s=1.0), dict(reps=4, top_hold_s=0.0),
+    dict(reps=3, double_dip=True), dict(reps=3, dip=0.95, velocities=[0.35, 0.28, 0.2]), dict(reps=3, fps=15),
+    dict(reps=3, fps=60), dict(reps=3, fail_last=True, walkout=True), dict(reps=3, fail_last=True, fail_fraction=0.2),
+    dict(reps=3, fail_last=True, fail_fraction=0.7), dict(reps=3, calibrated=False),
+], ids=str)
+def test_every_rep_is_found_with_its_outcome(lift, options):
+    tracked, truth = simulate_set(lift, **options)
+    windows = segment(build_trajectory(tracked), lift)
+    assert [w.outcome.value for w in windows] == [r.outcome for r in truth.reps]
+    t = build_trajectory(tracked).t
+    for w, true in zip(windows, truth.reps, strict=True):
+        assert t[w.concentric[0]] == pytest.approx(true.concentric[0], abs=0.2)
+        assert t[w.concentric[1]] == pytest.approx(true.concentric[1], abs=0.25)
+
+
+@pytest.mark.parametrize("lift", LIFTS)
+@pytest.mark.parametrize("calibrated", [True, False])
+def test_noise_only_has_no_reps(lift, calibrated):
+    tracked, _ = simulate_set(lift, 0, noise_px=3.0, calibrated=calibrated)
+    tracked.frames = [f.model_copy(update={"t": f.t + k * 1.6}) for k in range(5) for f in tracked.frames]
+    result = analyse(tracked)
+    assert result.reps == []
+    assert {i.code: i.severity for i in result.issues}["no_reps"] == "blocking"
+    assert result.failure.hypotheses[0].pattern == FailurePattern.inconclusive
+
+
+def test_walkout_alone_is_not_a_rep():
+    assert analyse(simulate_set("squat", 0, walkout=True, rerack=True)[0]).reps == []
+
+
+@pytest.mark.parametrize("lift", LIFTS)
+def test_miss_just_short_of_lockout_is_not_called_completed_or_failed(lift):
+    result = analyse(simulate_set(lift, 3, fail_last=True, fail_fraction=0.89)[0])
+    assert outcomes(result) == ["completed", "completed", "uncertain"]
+    assert "may have been missed" in result.failure.summary
+
+
+def test_lone_short_pull_stays_uncertain():
+    assert outcomes(analyse(simulate_set("deadlift", 1, fail_last=True)[0])) == ["uncertain"]
+
+
+def test_clip_that_ends_mid_rep_is_uncertain_and_unmeasured():
+    tracked, truth = simulate_set("squat", 2)
+    start, end = truth.reps[1].concentric
+    tracked.frames = [f for f in tracked.frames if f.t < start + 0.5 * (end - start)]
+    last = analyse(tracked).reps[-1]
+    assert last.outcome == RepOutcome.uncertain
+    assert last.mean_velocity.value is None and last.mean_velocity.reason
+
+
+@pytest.mark.parametrize("lift", LIFTS)
+def test_long_gap_is_never_bridged_into_velocity(lift):
+    tracked, truth = simulate_set(lift, 3)
+    start, end = truth.reps[1].concentric
+    tracked, truth = simulate_set(lift, 3, gaps=[(start + 0.2, end - 0.1)])
+    result = analyse(tracked)
+    for rep in result.reps:
+        overlaps = rep.concentric.start_s < end and rep.concentric.end_s > start
+        assert not overlaps or rep.mean_velocity.value is None
+
+
+# ---------- measurements ----------
+@pytest.mark.parametrize("lift", LIFTS)
+def test_measurements_match_truth(lift):
+    tracked, truth = simulate_set(lift, 4, noise_px=0.7, pause_s=0.8, seed=5)
+    result = analyse(tracked)
+    for rep, true in zip(result.reps, truth.reps, strict=True):
+        assert rep.mean_velocity.value == pytest.approx(true.mean_velocity, abs=3 * rep.mean_velocity.sigma)
+        assert rep.mean_velocity.sigma < 0.05 * true.mean_velocity + 0.01
+        assert rep.rom.value == pytest.approx(true.rom_m, abs=0.02)
+        assert rep.sticking_velocity.value == pytest.approx(true.sticking_velocity, abs=0.08)
+        assert rep.sticking_height.value == pytest.approx(true.sticking_height_pct, abs=8)
+        assert rep.path_deviation.value == pytest.approx(true.path_deviation_m, abs=0.012)
+        if lift == Lift.squat:
+            assert rep.depth.value == pytest.approx(true.depth_m, abs=0.03)
+        if lift == Lift.deadlift:
+            assert rep.pause_duration.value is None
+        else:
+            assert rep.pause_duration.value == pytest.approx(true.pause_s, abs=0.15)
+    speeds = [r.mean_velocity for r in truth.reps]
+    loss = result.metrics.velocity_loss
+    assert loss.sigma < 7
+    assert loss.value == pytest.approx(100 * (max(speeds) - speeds[-1]) / max(speeds), abs=2.5 * loss.sigma)
+    assert result.metrics.rom_variability.value < 2
+
+
+def test_two_sigma_intervals_cover_the_truth():
+    """Coverage over seeds, noise levels, tempos and scale errors. Nominal is 95 %."""
+    inside: dict[str, list[bool]] = {}
+
+    def check(name, measure, true):
+        if measure.value is not None and true is not None:
+            inside.setdefault(name, []).append(abs(measure.value - true) <= 2 * measure.sigma)
+
+    for seed in range(45):
+        rng = np.random.default_rng(1000 + seed)
+        tracked, truth = simulate_set(
+            LIFTS[seed % 3], 4, fail_last=seed % 2 == 0, seed=seed, noise_px=float(rng.uniform(0.3, 2)),
+            scale_error=float(rng.normal(0, 0.02)), sigma_rel=0.02, first_velocity=float(rng.uniform(0.25, 0.6)),
+            velocity_decay=0.12, pause_s=0.5 * (seed % 3), pose=False)
+        result = analyse(tracked)
+        assert outcomes(result) == [r.outcome for r in truth.reps]
+        for rep, true in zip(result.reps, truth.reps, strict=True):
+            check("mean_velocity", rep.mean_velocity, true.mean_velocity)
+            check("peak_velocity", rep.peak_velocity, true.peak_velocity)
+            check("rom", rep.rom, true.rom_m)
+            check("sticking_velocity", rep.sticking_velocity, true.sticking_velocity)
+            check("sticking_height", rep.sticking_height, true.sticking_height_pct)
+            check("path_deviation", rep.path_deviation, true.path_deviation_m)
+            check("concentric_duration", rep.concentric_duration, true.concentric[1] - true.concentric[0])
+        speeds = [r.mean_velocity for r in truth.reps if r.outcome == "completed"]
+        check("velocity_loss", result.metrics.velocity_loss, 100 * (max(speeds) - speeds[-1]) / max(speeds))
+    shares = {name: float(np.mean(hits)) for name, hits in inside.items()}
+    assert len(shares) == 8
+    assert all(share >= 0.85 for share in shares.values()), shares
+
+
+def test_uncalibrated_clip_has_no_metric_numbers_but_keeps_ratios():
+    tracked, truth = simulate_set("squat", 3, calibrated=False)
+    result = analyse(tracked)
+    tr = result.trajectory
+    assert tr.y_m is tr.x_m is tr.v_mps is tr.v_sigma_mps is tr.a_mps2 is None and tr.y_px
+    for rep in result.reps:
+        for m in (rep.mean_velocity, rep.peak_velocity, rep.rom, rep.sticking_velocity, rep.path_deviation, rep.depth):
+            assert m.value is None and m.reason
+        assert rep.sticking_height.value == pytest.approx(truth.reps[0].sticking_height_pct, abs=10)
+    assert result.metrics.best_mean_velocity.value is None
+    speeds = [r.mean_velocity for r in truth.reps]
+    assert result.metrics.velocity_loss.value == pytest.approx(100 * (1 - speeds[-1] / speeds[0]), abs=6)
+    assert set(result.comparison.reference_velocity) == {None}
+
+
+def test_rep_without_a_dip_has_no_sticking_point():
+    for rep in analyse(simulate_set("bench", 2, dip=0.0, noise_px=0.5)[0]).reps:
+        assert rep.sticking_velocity.value is None and "sticking" in rep.sticking_velocity.reason
+
+
+def test_failed_rep_reports_where_the_bar_stopped():
+    rep = analyse(simulate_set("bench", 3, fail_last=True, fail_fraction=0.55)[0]).reps[-1]
+    assert rep.sticking_height.value == pytest.approx(55, abs=5)
+    assert rep.sticking_velocity.value == pytest.approx(0, abs=0.06)
+
+
+def test_hidden_joints_give_no_angles_or_depth():
+    tracked, _ = simulate_set("squat", 2)
+    for f in tracked.frames:
+        for p in f.pose:
+            p.score = 0.1
+    for rep in analyse(tracked).reps:
+        assert rep.depth.value is None
+        assert all(m.value is None for m in rep.angles_at_sticking.values())
+
+
+# ---------- comparison ----------
+def test_dtw_identity_and_shift():
+    a = np.sin(np.linspace(0, np.pi, 101))
+    distance, path = dtw(a, a, 15)
+    assert distance == 0 and path == [(i, i) for i in range(101)]
+    shifted = np.interp(np.arange(101) - 6, np.arange(101), a)
+    distance, path = dtw(a, shifted, 15)
+    assert distance < 0.3 * np.abs(a - shifted).mean()
+    assert max(abs(i - j) for i, j in path) <= 15
+    assert path[0] == (0, 0) and path[-1] == (100, 100)
+
+
+def test_divergence_is_found_where_the_reps_part():
+    """Both reps share one profile up to the dip; only the depth of the dip differs."""
+    tracked, _ = simulate_set("squat", 2, velocities=[0.5, 0.5], dip=0.1, noise_px=0.3)
+    deep, truth = simulate_set("squat", 1, velocities=[0.33], dip=0.9, noise_px=0.3)
+    result = analyse(deep, reference=analyse(tracked))
+    assert result.comparison.subject_rep == 1
+    assert "25 Dec 2026" in result.comparison.reference_label
+    assert result.comparison.diverges_at.value < truth.reps[0].sticking_height_pct
+
+
+def test_equal_reps_do_not_diverge():
+    found = [analyse(simulate_set("squat", 2, velocities=[0.45, 0.45], seed=s, pose=False)[0]).comparison.diverges_at
+             for s in range(10)]
+    assert sum(m.value is None for m in found) >= 8
+
+
+def test_single_rep_without_reference_has_no_comparison():
+    assert analyse(simulate_set("squat", 1)[0]).comparison is None
+
+
+# ---------- failure ----------
+def ranking(analysis):
+    return [h.pattern for h in analysis.failure.hypotheses]
+
+
+def test_fatigue_wins_when_speed_decays_without_a_dip():
+    tracked, _ = simulate_set("squat", 6, dip=0.0, velocity_decay=0.12)
+    assert ranking(analyse(tracked))[0] == FailurePattern.fatigue_decay
+
+
+def test_sticking_wins_when_one_rep_stalls():
+    result = analyse(simulate_set("bench", 2, fail_last=True)[0])
+    assert ranking(result)[0] == FailurePattern.grind_sticking
+    assert "failed at about" in result.failure.summary
+
+
+def test_drift_is_reported_only_when_it_grows():
+    steady = analyse(simulate_set("deadlift", 3, drift_growth_m=0.0)[0])
+    growing = analyse(simulate_set("deadlift", 3, dip=0.2, velocity_decay=0.06, drift_growth_m=0.03)[0])
+    assert FailurePattern.bar_drift not in ranking(steady)
+    assert ranking(growing)[0] == FailurePattern.bar_drift
+
+
+def test_completed_easy_set_does_not_claim_failure():
+    result = analyse(simulate_set("squat", 3, dip=0.2, velocity_decay=0.01)[0])
+    assert ranking(result)[0] == FailurePattern.inconclusive
+    assert result.failure.summary.startswith("No rep failed.")
+
+
+def test_blocking_quality_forces_inconclusive():
+    tracked, truth = simulate_set("squat", 3, fail_last=True)
+    rng = np.random.default_rng(0)
+    for f in tracked.frames:
+        if rng.random() < 0.5:
+            f.bar = BarSample(x=None, y=None, score=0)
+    result = analyse(tracked)
+    assert "blocking" in {i.severity for i in result.issues}
+    assert ranking(result)[0] == FailurePattern.inconclusive
+
+
+def test_load_jump_uses_the_log_and_cites_the_workout():
+    logged = SimilarSet(workout_id="w9", workout_title="Bench", day=date(2026, 12, 1), exercise_title="Bench Press",
+                        set=LoggedSet(index=0, weight_kg=90, reps=3), similarity=0.9, why="close load")
+    result = analyse(simulate_set("bench", 1, fail_last=True)[0], load=100.0, history=[logged])
+    jump = next(h for h in result.failure.hypotheses if h.pattern == FailurePattern.load_jump)
+    assert jump.evidence[0].source == "hevy" and jump.evidence[0].ref == "workout:w9"
+    assert "11%" in jump.evidence[0].text
+
+
+@pytest.mark.parametrize("lift", LIFTS)
+def test_likelihoods_are_shares_and_evidence_is_present(lift):
+    hypotheses = analyse(simulate_set(lift, 4, fail_last=True)[0]).failure.hypotheses
+    assert sum(h.likelihood for h in hypotheses) == pytest.approx(1, abs=0.01)
+    assert all(h.evidence for h in hypotheses)
+    assert [h.likelihood for h in hypotheses] == sorted((h.likelihood for h in hypotheses), reverse=True)
+
+
+# ---------- quality ----------
+def codes(analysis):
+    return {i.code for i in analysis.issues}
+
+
+@pytest.mark.parametrize("lift", LIFTS)
+def test_clean_side_view_has_no_issues(lift):
+    assert codes(analyse(simulate_set(lift, 3)[0])) == set()
+
+
+@pytest.mark.parametrize("lift", LIFTS)
+def test_moving_camera_is_noticed(lift):
+    assert "camera_motion" in codes(analyse(simulate_set(lift, 3, camera_drift_px=120)[0]))
+
+
+def test_front_view_missing_scale_and_missing_pose_are_noticed():
+    front, _ = simulate_set("squat", 2)
+    for f in front.frames:
+        f.pose[11].x += 60
+        f.pose[12].x -= 60
+    assert "off_axis" in codes(analyse(front))
+    assert codes(analyse(simulate_set("squat", 2, calibrated=False, pose=False)[0])) == {"no_scale", "no_pose"}
+
+
+# ---------- reconstruction ----------
+def test_reconstruction_moves_the_body_and_keeps_the_feet_planted():
+    tracked, truth = simulate_set("squat", 2)
+    scene = analyse(tracked).reconstruction
+    joints = np.array([f.joints for f in scene.frames])
+    ankles, hips = joints[:, 27:29].mean(1), joints[:, 23:25].mean(1)
+    assert np.ptp(ankles, axis=0).max() < 1e-3
+    assert np.ptp(hips[:, 1]) == pytest.approx(0.42 * (1 - np.cos(np.radians(95))) + 0.42 * (1 - np.cos(np.pi / 6)),
+                                              abs=0.06)
+    assert joints[:, 0, 1].mean() > hips[:, 1].mean() > ankles[:, 1].mean()
+    bar = np.array([f.bar for f in scene.frames])
+    true_height = np.interp([f.t for f in scene.frames], truth.t, truth.y_m)
+    assert np.corrcoef(bar[:, 1], true_height)[0, 1] > 0.99
+    assert np.ptp(bar[:, 1]) == pytest.approx(0.6, abs=0.05)
+
+
+def test_reconstruction_needs_a_pose_in_half_of_the_frames():
+    tracked, _ = simulate_set("squat", 2)
+    for f in tracked.frames[: int(0.6 * len(tracked.frames))]:
+        f.pose = f.world = None
+    assert analyse(tracked).reconstruction is None
+
+
+# ---------- facade ----------
+@pytest.mark.parametrize("count", [0, 1, 5])
+def test_degenerate_clips_do_not_crash(count):
+    tracked, _ = simulate_set("squat", 1)
+    tracked.frames = tracked.frames[:count]
+    assert analyse(tracked).reps == []
+
+
+def test_result_survives_json_and_a_minute_of_video_takes_under_a_second():
+    tracked, _ = simulate_set("squat", 12)
+    tracked.frames = tracked.frames[:1800]
+    start = time.perf_counter()
+    result = analyse(tracked)
+    assert time.perf_counter() - start < 1.0
+    assert len(result.reconstruction.frames) <= 600
+    assert SetAnalysis.model_validate_json(result.model_dump_json()) == result

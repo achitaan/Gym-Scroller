@@ -1,0 +1,11 @@
+**/node_modules
+**/dist
+**/__pycache__
+**/*.egg-info
+.venv
+models
+eval
+web/public/models
+web/public/wasm
+**/*.db
+.env
