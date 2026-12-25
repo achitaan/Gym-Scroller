@@ -1,7 +1,7 @@
 import type { Calibration, Lift, TrackedSet } from "@/contracts";
 
 /** A plate seed in SOURCE video pixels. */
-export interface PlateSeed { x: number; y: number; radius: number; score: number; source: "tap" | "detector" }
+export interface PlateSeed { x: number; y: number; radius: number; score: number; source: "tap" | "circle" | "detector" }
 
 export interface TrackProgress {
   stage: "loading_models" | "tracking" | "finishing";

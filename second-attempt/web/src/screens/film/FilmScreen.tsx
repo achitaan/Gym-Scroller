@@ -113,6 +113,7 @@ function Mark({ file, onDiscard }: { file: File; onDiscard: () => void }) {
   const [mark, setMark] = useState<{ seed: PlateSeed; time: number } | null>(null);
   const [finding, setFinding] = useState(false);
   const [notFound, setNotFound] = useState(false);
+  const [downloadMb, setDownloadMb] = useState<number | null>(null);   // null: the detector is already on this phone
   const [trim, setTrim] = useState<{ start: number; end: number } | null>(null);
   const [lift, setLift] = useState<Lift>("squat");
   const [loadKg, setLoadKg] = useState<number | null>(null);
@@ -150,6 +151,7 @@ function Mark({ file, onDiscard }: { file: File; onDiscard: () => void }) {
       const { findPlate } = await import("@/vision");
       const seed = await findPlate(el, ctl.signal);
       if (ctl.signal.aborted) return;
+      setDownloadMb(null);
       if (seed) setMark({ seed, time: at });
       else setNotFound(true);
     } catch {
@@ -158,6 +160,13 @@ function Mark({ file, onDiscard }: { file: File; onDiscard: () => void }) {
       if (finder.current === ctl) setFinding(false);
     }
   }, []);
+
+  /** Looks for the plate unasked only when that costs no mobile data. */
+  const findIfReady = async (el: HTMLVideoElement) => {
+    const { plateDetectorReady, PLATE_DETECTOR_BYTES } = await import("@/vision");
+    if (await plateDetectorReady()) void find(el);
+    else setDownloadMb(Math.round(PLATE_DETECTOR_BYTES / 1e6));
+  };
 
   const stopFinding = () => {
     finder.current?.abort();
@@ -241,7 +250,7 @@ function Mark({ file, onDiscard }: { file: File; onDiscard: () => void }) {
                 ref={setVideo} src={url} muted playsInline preload="auto" aria-label="Your clip"
                 onLoadedMetadata={(e) => setMeta({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight, duration: Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0 })}
                 onDurationChange={(e) => { const d = e.currentTarget.duration; if (Number.isFinite(d)) setMeta((m) => m && { ...m, duration: d }); }}
-                onLoadedData={(e) => void find(e.currentTarget)}
+                onLoadedData={(e) => void findIfReady(e.currentTarget)}
                 onSeeked={(e) => !working && setTime(e.currentTarget.currentTime)}
                 onError={() => setUnplayable(true)}
               />
@@ -262,7 +271,7 @@ function Mark({ file, onDiscard }: { file: File; onDiscard: () => void }) {
             <>
               <div role="status">
                 {finding ? <p className="row"><Spinner />Looking for the plate. You can also tap it.</p>
-                  : !mark ? <p>{notFound ? "No plate was found in this frame. " : ""}Tap the middle of the plate, or scrub to a frame where the whole plate shows.</p>
+                  : !mark ? <p>{notFound ? "No plate was found in this frame. " : ""}Tap the middle of the plate, or scrub to a frame where the whole plate shows.{downloadMb && !notFound ? ` Or let the app find it: a one-time ${downloadMb} MB download.` : ""}</p>
                   : stale ? <p>The plate is marked at {mark.time.toFixed(1)} s. <button type="button" className="link-btn" onClick={() => seek(mark.time)}>Go back to it</button></p>
                   : guessed ? <p>No clear rim there, so the ring size is a guess. Drag the white handle until the ring sits on the rim, or speeds cannot be given in m/s.</p>
                   : <p>Check that the ring sits on the outer edge of the plate, not on the hub. It sets the scale for every speed. Drag the white handle to resize it.</p>}
