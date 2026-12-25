@@ -53,7 +53,7 @@ Simulated positions (a selection; the baseline has 1 px noise at 30 fps):
 The analysis was improved while looking at these results, so we repeated the numeric level with two seeds that were not used
 before (7001 and 9133). Both pass every threshold. At baseline 94% and 96% of misses were called failed, with 98% and 97% of
 velocities within 2 sigma. No rep was invented and no made rep was called failed. With 8 px of noise the rep count was right in 97% and
-99% of sets. One missed rep in 1212 was called made.
+99% of sets. One missed rep in 1189 was called made.
 
 Rendered video through the server tracker and the analysis (every scene):
 
