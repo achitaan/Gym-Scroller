@@ -88,7 +88,7 @@ const CASES = {
   "no-offscreen-canvas": { without: "offscreen", outcome: ONE_REP },
   "no-storage": { without: "storage", outcome: ONE_REP },
   "low-power-mode": { without: "autoplay", outcome: ONE_REP },
-  "90-seconds": { clip: () => firstRep("90.mp4", "-vf", "tpad=stop_mode=clone:stop_duration=85.6", "-t", "90", ...H264), outcome: ONE_REP, wait: 900_000 },
+  "90-seconds": { clip: () => make("90.mp4", ["-vf", "trim=end=4.4,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=90", "-t", "90", ...H264]), outcome: ONE_REP, wait: 900_000 },
 };
 
 async function open(context, clip) {

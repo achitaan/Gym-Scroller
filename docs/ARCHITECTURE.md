@@ -72,12 +72,14 @@ read, `suggest.py` what they may leave behind, `facts.py` names every measuremen
   rests on Hevy data: weights, strength estimates, routines, tests, meet plans, calls. It has its own box, which starts unticked, and
   is offered only to apps in `SA_AI_TRAINING_APPS`. The level is checked again at every use of a token. Every filmed set passes
   `camera_only` before it goes to an app without `training`, which also drops a weight that came from Hevy.
-- **Which app it is** comes from the address the browser returns to (claude.ai, chatgpt.com), never from the name the app gives.
+- **Which app it is** comes from the exact address the browser returns to, as Claude and ChatGPT document it, never from the name the app
+  gives. Any other address on their sites is refused, because a page there could pass the code on.
 - **It reads and suggests.** There is no tool that applies, starts, deletes or writes to Hevy. A test, a routine edit or a note waits
   in the app under the name of the AI. Applying needs the user's browser session, which an AI app does not have.
 - **It cannot type a figure.** In a note it writes `{1}`, `{2}` and cites measurements by reference. We look them up for this user and
   fill them in with their label. Other figures are refused. The words stay the AI's own and can still be wrong, and the app says so.
-- **Disconnect** deletes the connection and its tokens. The next request fails.
+- **Disconnect** deletes the connection and its tokens. A request that is already under way stores nothing after that.
+- **What a client may store is capped** in `routes/limits.py`: text lengths, filmed sets, tests, edits, notes, calls and app registrations.
 
 At the root of the site, because clients look for them there: `/mcp`, `/authorize`, `/token`, `/register`, `/revoke`,
 `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-authorization-server`. They need https, or localhost.

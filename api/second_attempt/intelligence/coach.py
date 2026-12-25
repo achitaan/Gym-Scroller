@@ -5,6 +5,7 @@ Every rule is readable below. There is no language model and nothing is learned 
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -195,7 +196,7 @@ def _from_experiments(
                     "proposed",
                     f"Your {name} test is ready to start.",
                     f"Start testing {change}",
-                    f"{exp.intervention.instruction} Nothing is counted until you start the test.",
+                    f"{_dose(exp)} Nothing is counted until you start the test.",
                     "experiment",
                     0.9,
                     exp.evidence[:2],
@@ -208,6 +209,11 @@ def _from_experiments(
             if (today - exp.observations[-1].day).days <= CONCLUDED_DAYS:
                 out.append(_concluded(exp, name, change, source, ref))
     return out
+
+
+def _dose(exp: Experiment) -> str:
+    """What to add, in one sentence. How to do it is on the page of the test, which comes before the start."""
+    return re.split(r"(?<=[.!?])\s", exp.intervention.instruction, maxsplit=1)[0]
 
 
 def _running(exp: Experiment, name: str, change: str, done: int, counted: Evidence, falling: bool) -> _Candidate:
@@ -225,7 +231,7 @@ def _running(exp: Experiment, name: str, change: str, done: int, counted: Eviden
     else:
         left = max(1, exp.sessions_per_arm - done)
         headline = f"Your {name} test has {_count(left, 'session')} to go."
-        body = f"{exp.intervention.instruction} Starting another test now would spoil the comparison."
+        body = f"{_dose(exp)} Starting another test now would spoil the comparison."
         title = f"Stick with {change}"
         added = next((c.title for c in exp.changes if c.kind == "add_exercise" and c.title), None)
         if added and not done:
@@ -373,7 +379,7 @@ def _from_analyses(
                     "hypothesis",
                     f"Your filmed {name} points to one thing worth testing.",
                     f"Test {_change_name(draft)} for {_count(draft.sessions_per_arm, 'session')}",
-                    " ".join(filter(None, (finding.text, draft.intervention.instruction, draft.takes))),
+                    " ".join(filter(None, (finding.text, _dose(draft), draft.takes))),
                     "experiment",
                     top.likelihood,
                     [finding, *top.evidence[:2]],
@@ -437,7 +443,7 @@ def _from_progress(
                         "stall",
                         f"Your estimated {name} max shows no clear change.",
                         f"Test {_change_name(draft)} for {_count(draft.sessions_per_arm, 'session')}",
-                        " ".join(filter(None, (draft.intervention.instruction, draft.takes))),
+                        " ".join(filter(None, (_dose(draft), draft.takes))),
                         "experiment",
                         max(0.5, sure),
                         [trend],
