@@ -1,18 +1,27 @@
 # Evaluation
 
-What we measured, how to repeat it, and what it does not show. Every number comes from one run of `eval.run`, whose full output is
-in [`eval/results/report.md`](../eval/results/report.md) and `eval/results/results.json`.
+What we measured, how to repeat it, and what it does not show. The numbers come from one run of `eval.run`, unless the text says
+otherwise. Its full output is in [`eval/results/report.md`](../eval/results/report.md) and `eval/results/results.json`.
 
 ## Reproduce
 
-```
-python scripts/fetch_models.py                 # 240 MB, checksums pinned
-python -m eval.run --out eval/results          # from second-attempt/, needs ffmpeg; several minutes on 4 cores
-python -m eval.check                           # fails when a number is worse than eval/thresholds.json
-python -m eval.run --skip-pixels --out /tmp/e  # the maths only, no models or ffmpeg
+From this project's folder, with ffmpeg installed:
+
+```bash
+.venv/bin/pip install -e "api[vision]"
+.venv/bin/python scripts/fetch_models.py                 # 240 MB, checksums pinned
+.venv/bin/python -m eval.run --out eval/results          # several minutes on 4 cores
+.venv/bin/python -m eval.check                           # fails when a number is worse than eval/thresholds.json allows
 ```
 
-Seeds are fixed. Compute times are not reproducible: this run shared its machine with other jobs.
+The maths only, without models or ffmpeg:
+
+```bash
+.venv/bin/python -m eval.run --skip-pixels --out /tmp/e && .venv/bin/python -m eval.check /tmp/e/results.json
+```
+
+Seeds are fixed, so a second run on the same library versions gives the same numbers. Compute times differ: this run shared its
+machine with other jobs.
 
 ## What is tested
 
@@ -63,10 +72,13 @@ Rendered video through the server tracker and the analysis (every scene):
 | person walks past | 98% | 1.0 | -0.6 | 3 |
 | plates stored behind | 100% | 0.5 | -0.3 | 4 |
 
-In all 12 clips both reps were found and the miss was called a miss. No frame was tracked on a wrong object. While a person covered the plate (13 frames) the tracker reported nothing in 13 of them. A made rep was called failed 0 times in 4497 simulated makes, and a
-missed rep was called made once in 571 misses.
+In all 12 clips both reps were found and the miss was called a miss. No frame was tracked on a wrong object. In the 13 frames where
+a person covered the plate, the tracker reported nothing.
 
-The server took 2 to 6 seconds of compute per second of video on a busy CPU, so a 30 second set takes minutes.
+Over all simulated conditions, none of 4497 made reps was called failed, and one of 571 missed reps was called made.
+
+The server took 2 to 5 seconds of compute per second of video on a busy CPU, so a 30 second set takes one to two and a half
+minutes.
 
 ## What goes wrong
 
@@ -79,9 +91,8 @@ The server took 2 to 6 seconds of compute per second of video on a busy CPU, so 
 - **Misses are not always recognised.** At baseline 93% of missed reps are called failed. The others are called
   uncertain.
 - **Hand shake can become velocity.** The tracker does not remove camera movement. In our one shaky clip the velocity error was
-  4 mm/s, but an earlier version of the analysis got 24 mm/s on the same clip, so one clip does not settle it. Use a tripod or lean the
-  phone on something.
-- **Velocity has a small bias**, +6 mm/s at baseline and in the other direction at 15 fps. It is not corrected.
+  4 mm/s, but one clip does not settle it. Use a tripod or lean the phone on something.
+- **Velocity has a small bias**: +6 mm/s at baseline, +11 at 60 fps, +15 with 8 px of noise and -7 at 15 fps. It is not corrected.
 - **The detector box runs slightly large**, by up to 2%, which makes velocities too small by the same share. The reported scale
   uncertainty includes this.
 - **A post in front of the plate** pulls the centre sideways by a few pixels. Vertical velocity was not affected much.
@@ -90,14 +101,13 @@ The server took 2 to 6 seconds of compute per second of video on a busy CPU, so 
 
 - All ground truth is synthetic. We have **not** compared against a linear encoder, a force plate or motion capture, so
   this is not a validation of accuracy in a gym.
-- **No real footage was evaluated.** On Hugging Face we found one set of real lifting clips with a stated licence that
-  matched, and it is non-commercial only (CC BY-NC 3.0), which may not fit a prize competition. Others had no usable
-  licence. A CC0 project on GitHub looked promising but could not be opened from the build environment.
-- The nearest substitute was one photorealistic clip made by a video generator (`linoyts/wan_doing_single_squat`, clip 1,
-  Apache-2.0), seen about 45 degrees from the front. It has no ground truth. The tracker followed the plate in 52 of 81
+- **No real footage was evaluated.** We found no real lifting clips with a licence that clearly allows this use.
+- The nearest substitute was one photorealistic clip made by a video generator (Hugging Face dataset
+  `linoyts/wan_doing_single_squat`, clip 1, Apache-2.0), seen about 45 degrees from the front. It has no ground truth. The tracker followed the plate in 52 of 81
   frames and stopped when the plate left the picture. We looked at six frames, and in the four with a track the circle
   sat on the plate. This shows the detector is not limited to our own drawings, and nothing more.
-- The detector's authors report 1.05 px mean centre error on 12 of their own weightlifting videos. We did not repeat it.
+- The detector's authors report 1.05 px mean centre error on 12 weightlifting videos with machine-made labels. That was with a
+  larger input size than we use, and they say an independent test is still to come. We did not repeat it.
 - One clip per scene is a small sample. A 100% in the pixel table means one set, not a rate.
 - Pose is not evaluated. The server returns none; the browser's MediaPipe pose has not been compared with a reference here.
 - Bench press and deadlift are covered at the numeric level only. The renderer draws squats.
@@ -105,6 +115,6 @@ The server took 2 to 6 seconds of compute per second of video on a busy CPU, so 
 
 ## The demo clip
 
-`python -m eval.demo` renders `web/public/demo/squat-synthetic.webm` and `.mp4` (labelled "Synthetic clip" in the picture)
+`.venv/bin/python -m eval.demo` renders `web/public/demo/squat-synthetic.webm` and `.mp4` (labelled "Synthetic clip" in the picture)
 and tracks it. The bar in `api/second_attempt/demo/tracked_demo.json` is what the tracker measured in the compressed video.
-The pose in it was not tracked: it is the rig that drew the figure, marked `synthetic-rig`.
+The body in it was not tracked: it is the rig that drew the figure, marked `synthetic-rig`.

@@ -138,3 +138,25 @@ def test_dots_female_against_long_hand_polynomial():
 def test_dots_needs_sex_and_bodyweight():
     assert plan(MeetRequest(), FULL).dots_p50 is None
     assert plan(MeetRequest(sex="female", bodyweight_kg=70), FULL).dots_p50 > 0
+
+
+@pytest.mark.parametrize("increment", [2.5, 5 * 0.45359237])
+def test_planned_attempts_after_a_typed_one_can_be_loaded(increment):
+    request = MeetRequest(lifts=[Lift.squat], overrides_kg={Lift.squat: [171]}, increment_kg=increment)
+    planned = [a.weight_kg for a in plan(request, FULL).attempts[1:]]
+    planned += [a.weight_kg for a in second_attempt_options(FULL[Lift.squat], 171, increment_kg=increment).values()]
+    assert all(w > 171 and w / increment == pytest.approx(round(w / increment), abs=1e-9) for w in planned)
+
+
+def test_pound_plates_do_not_break_the_histogram():
+    """One reachable total that floating point splits by a hair used to crash the plan."""
+    for kg in range(30, 320, 7):
+        for strategy in ("safe", "balanced", "aggressive"):
+            result = plan(MeetRequest(lifts=[Lift.bench], strategy=strategy, increment_kg=5 * 0.45359237,
+                                      simulations=1000), {Lift.bench: progress(Lift.bench, kg, kg * 0.02)})
+            assert sum(p for _, p in result.histogram) == pytest.approx(1)
+
+
+def test_a_needlessly_fine_increment_is_refused():
+    with pytest.raises(ValueError, match="at least 0.25 kg"):
+        plan(MeetRequest(increment_kg=1e-9), {})

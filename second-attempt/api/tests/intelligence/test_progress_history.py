@@ -1,3 +1,4 @@
+import time
 from datetime import timedelta
 
 import numpy as np
@@ -107,3 +108,26 @@ def test_similar_sets_ranks_the_closest_and_skips_warmups():
     assert similar_sets([], [], Lift.squat, 100, 5) == [] == similar_sets(log, TEMPLATES, Lift.bench, 100, 5)
     assert similar_sets(log, TEMPLATES, Lift.squat, None, 5) == []
     assert np.all(np.diff([f.similarity for f in found]) <= 1e-3)
+
+
+def test_a_session_without_rpe_is_not_a_false_dip():
+    """Constant strength: 5 reps at RPE 8 every time, but every third RPE was never typed in."""
+    log = [workout(START + timedelta(days=d),
+                   [LoggedSet(index=0, weight_kg=150, reps=5, rpe=None if i % 3 == 2 else 8)])
+           for i, d in enumerate(twice_weekly(8))]
+    points = progress_of(log).points
+    assert max(p.e1rm.value for p in points) == pytest.approx(min(p.e1rm.value for p in points))
+    rated, unrated = points[0], points[2]
+    assert unrated.rpe is None and unrated.e1rm.sigma > rated.e1rm.sigma and "RPE 8 was assumed" in unrated.e1rm.reason
+
+
+def test_one_day_is_singular():
+    assert "over 1 day." in progress_of(simulate(lambda d: 180, [0, 1])).verdict_reason
+
+
+def test_years_of_training_are_read_quickly():
+    log = simulate(lambda d: 150 + d / 100, list(range(0, 3000, 2)))
+    began = time.process_time()
+    p = progress_of(log)
+    assert len(p.points) == 1500 and time.process_time() - began < 1
+    assert p.current_e1rm.value == pytest.approx(180, rel=0.03)

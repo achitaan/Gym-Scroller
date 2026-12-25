@@ -4,7 +4,9 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import defaultdict, deque
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
+from itertools import takewhile
 from typing import Any, Protocol
 
 import httpx
@@ -22,6 +24,13 @@ CONCURRENCY = 5
 
 PAGE_SIZE = {"workouts": 10, "workouts/events": 10, "routines": 10, "body_measurements": 10, "exercise_templates": 100}
 ITEMS_KEY = {"workouts/events": "events"}
+
+
+@dataclass(frozen=True)
+class Batch:
+    items: list[dict[str, Any]]
+    last_page: int
+    page_count: int
 
 
 class RateLimiter:
@@ -80,26 +89,38 @@ class HevyClient:
 
     async def pages(self, user_id: str, path: str, max_pages: int, **params: Any) -> tuple[list[dict[str, Any]], int]:
         """Returns (items in order, page count reported by Hevy). Reads at most max_pages pages."""
-        gate = asyncio.Semaphore(CONCURRENCY)
+        found: list[dict[str, Any]] = []
+        count = 1
+        async for batch in self.batches(user_id, path, 1, max_pages, **params):
+            found += batch.items
+            count = batch.page_count
+        return found, count
+
+    async def batches(self, user_id: str, path: str, start: int, max_pages: int, **params: Any) -> AsyncIterator[Batch]:
+        """Consecutive pages from `start`, a few at a time. Pages read before a failure are yielded before it raises,
+        so the caller can keep them and continue from there later."""
         key = ITEMS_KEY.get(path, path)
 
         async def page(number: int) -> dict[str, Any]:
-            async with gate:
-                try:
-                    return await self.get(user_id, path, page=number, pageSize=PAGE_SIZE[path], **params)
-                except HevyRejected as error:
-                    if error.upstream_status == 404:        # Hevy answers 404 for a page past the end
-                        return {}
-                    raise
+            try:
+                return await self.get(user_id, path, page=number, pageSize=PAGE_SIZE[path], **params)
+            except HevyRejected as error:
+                if error.upstream_status == 404:        # past the last page
+                    return {}
+                raise
 
-        first = await page(1)
+        first = await page(start)
         count = int(first.get("page_count") or 1)
-        try:
-            async with asyncio.TaskGroup() as group:
-                rest = [group.create_task(page(n)) for n in range(2, min(count, max_pages) + 1)]
-        except ExceptionGroup as failures:
-            raise failures.exceptions[0] from None
-        return [item for body in (first, *(t.result() for t in rest)) for item in body.get(key) or []], count
+        yield Batch(first.get(key) or [], start, count)
+        last = min(count, start + max_pages - 1)
+        for begin in range(start + 1, last + 1, CONCURRENCY):
+            numbers = range(begin, min(begin + CONCURRENCY, last + 1))
+            answers = await asyncio.gather(*map(page, numbers), return_exceptions=True)
+            good = list(takewhile(lambda a: not isinstance(a, BaseException), answers))
+            if good:
+                yield Batch([item for body in good for item in body.get(key) or []], numbers[len(good) - 1], count)
+            if len(good) < len(answers):
+                raise answers[len(good)]
 
     async def _call(self, user_id: str, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
         token = await self._tokens.access_token(user_id)

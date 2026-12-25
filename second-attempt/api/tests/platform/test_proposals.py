@@ -2,13 +2,16 @@ import copy
 
 import pytest
 
-from .fake_hevy import raw_routine
+from second_attempt.contracts import RoutineChange
+from second_attempt.hevy import normalise
+
+from ..fake_hevy import data, schema
 
 NEW_SET = {"weight_kg": 107.5, "reps": 3}
 
 
 async def connected(harness):
-    harness.hevy.routines["u1"] = [raw_routine()]
+    harness.hevy.routines["u1"] = [data.routine()]
     browser = harness.browser()
     await browser.connect(harness.hevy, "u1")
     await browser.post("/api/sync")
@@ -47,7 +50,8 @@ async def test_untouched_content_round_trips_losslessly(harness):
         {"kind": "set_note", "exercise_index": 3, "note": "Second note"})
     applied = await browser.post(f"/api/proposals/{proposal['id']}/apply")
     assert applied.status_code == 200, applied.text
-    [sent] = harness.hevy.puts
+    [body] = harness.hevy.puts
+    sent = body["routine"]
     assert (sent["title"], sent["folder_id"]) == ("Squat day", 42) and "notes" not in sent
     squat, pause, stairs, plank = sent["exercises"]
 
@@ -64,23 +68,36 @@ async def test_untouched_content_round_trips_losslessly(harness):
     assert stairs["sets"] == [fields(before[1]["sets"][0])] and stairs["superset_id"] == 1
     assert stairs["pinned_notes"] == [] and stairs["sets"][0]["custom_metric"] == 55
     assert plank["sets"] == [fields(before[2]["sets"][0])] and plank["superset_id"] == 1
-    assert plank["pinned_notes"] == [{"content": "old style"}, {"content": "Second note"}] and "notes" not in plank
+    assert plank["pinned_notes"] == [{"content": "Breathe"}, {"content": "Second note"}] and "notes" not in plank
     body = applied.json()
     assert body["status"] == "applied"
     assert body["after"]["exercises"] == proposal["after"]["exercises"]     # what was approved is what Hevy now has
     assert (await browser.get("/api/routines")).json()[0]["exercises"] == body["after"]["exercises"]
-    methods = [r.method for r in harness.hevy.requests if r.url.path == "/v1/routines/r1"]
+    methods = [r.method for r in harness.hevy.requests if r.path == "/v1/routines/r1"]
     assert methods == ["GET", "GET", "PUT", "GET"]
     assert (await browser.post(f"/api/proposals/{proposal['id']}/apply")).status_code == 409
     assert len(harness.hevy.puts) == 1
 
 
-async def test_deprecated_notes_survive_when_untouched(harness):
-    browser = await connected(harness)
-    proposal = await propose(browser, {"kind": "remove_set", "exercise_index": 0, "set_index": 2})
-    await browser.post(f"/api/proposals/{proposal['id']}/apply")
-    plank = harness.hevy.puts[0]["exercises"][2]
-    assert plank["notes"] == "old style" and "pinned_notes" not in plank
+def test_payloads_without_pinned_notes_keep_the_deprecated_note():
+    """Hevy documents both note fields. If only the old one comes back, the note must still survive an edit."""
+    raw = data.routine()
+    for exercise in raw["exercises"]:
+        del exercise["pinned_notes"]
+    changes = [RoutineChange(kind="set_note", exercise_index=0, note="New", rationale="x")]
+    body = normalise.routine_put_body(raw, normalise.edit(normalise.routine(raw), changes), changes)
+    squat, _, plank = body["routine"]["exercises"]
+    assert squat["pinned_notes"] == [{"content": "Stay tight\nFilm it"}, {"content": "New"}] and "notes" not in squat
+    assert plank["notes"] == "Breathe" and "pinned_notes" not in plank
+    assert schema.body_problems("PUT", "/v1/routines/r1", body) == []
+
+
+def test_unknown_and_missing_fields_are_tolerated():
+    raw = {**data.simple_workout("w"), "is_private": False}
+    raw["exercises"][0]["sets"] = [{"type": "myo", "reps": 3, "brand_new": 1}, {}]
+    first, second = normalise.workout(raw).exercises[0].sets
+    assert (first.type, first.reps, second.reps) == ("normal", 3, None)
+    assert normalise.workout({"title": "no id"}) is None and normalise.routine({}) is None
 
 
 @pytest.mark.parametrize("edit", ["content", "timestamp"])

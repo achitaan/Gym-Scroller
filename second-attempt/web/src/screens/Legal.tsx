@@ -12,8 +12,7 @@ export function PrivacyScreen() {
       <div className="prose">
         <p className="lede">Your video stays on your phone. Your Hevy data is used for you alone, and is deleted when you disconnect.</p>
         <h2>Video</h2>
-        <p>Tracking runs in your browser. What leaves the phone is a list of numbers: where the plate and your joints were in each frame. No picture is sent.</p>
-        <p>If your device cannot track a video and you tick the box that allows it, the file is uploaded, measured, and deleted when that request ends. This never happens without the tick.</p>
+        <p>Tracking runs in your browser. What leaves the phone is a list of numbers: where the plate and your joints were in each frame. No picture is sent. No screen in the app uploads a video.</p>
         <h2>What is read from Hevy</h2>
         <ul className="bullets">
           <li>Workouts, exercise templates and routines, to estimate strength, find comparable sets and check your tests.</li>
@@ -30,8 +29,9 @@ export function PrivacyScreen() {
           <li>It is not sold or used for advertising. There are no analytics or tracking scripts.</li>
         </ul>
         <h2>Storage and deletion</h2>
-        <p>Data is kept in this server's database. The keys to your Hevy account are encrypted there and never sent to your browser. One cookie keeps you signed in, and a short-lived one protects the sign-in. Your theme choice stays in your browser.</p>
-        <p>Disconnect in Account deletes your keys, workouts, filmed sets and tests at once. The same happens if you revoke access inside Hevy, the next time we try to read it. Export gives you a copy first.</p>
+        <p>Data is kept in this server's database. The keys to your Hevy account are encrypted there and never sent to your browser. One cookie keeps you signed in, and a short-lived one protects the sign-in. Your theme choice and the clips you film stay in your browser.</p>
+        <p>Disconnect in Account deletes your keys, workouts, filmed sets and tests at once, and the clips in the browser you use to do it. Signing out only ends the session and keeps your data here. The same happens if you revoke access inside Hevy, the next time we try to read it. Export gives you a copy first.</p>
+        <p>The server log records your IP address and the pages requested. Your profile picture loads from Hevy's image server.</p>
         <h2>Contact</h2>
         <p><Contact /></p>
       </div>

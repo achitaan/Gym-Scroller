@@ -1,26 +1,38 @@
 """Secrets, cookies, CSRF, and the ASGI layers every response passes through."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
+import ipaddress
+import logging
 import secrets
 import time
+import traceback
 from collections import deque
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
+from weakref import WeakValueDictionary
 
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException
+from starlette.requests import HTTPConnection, Request
+from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .config import Settings
+from .contracts import ApiError
+from .errors import AppError, HevyKeyLost
 
+log = logging.getLogger(__name__)
 SESSION_COOKIE = "sa_session"
 STATE_COOKIE = "sa_oauth_state"
 SESSION_LIFETIME = timedelta(days=30)
 DEMO_LIFETIME = timedelta(hours=24)
 STATE_LIFETIME_S = 600              # Hevy's authorization code also expires after 10 minutes
 
+ANALYSES_PATH, UPLOAD_PATH = "/api/analyses", "/api/analyses/upload"
 JSON_BODY_LIMIT = 1_000_000
 # 7200 frames is the contract's maximum; about 5 kB of JSON per frame with both pose arrays.
 TRACKED_SET_LIMIT = 40_000_000
@@ -40,6 +52,11 @@ CSP = "; ".join([
     "form-action 'self' https://hevy.com",
     "frame-ancestors 'none'",
 ])
+
+
+def cookie_name(name: str, secure: bool) -> str:
+    """With the __Host- prefix, browsers refuse a cookie of this name set by a sibling subdomain or over http."""
+    return f"__Host-{name}" if secure else name
 
 
 class Signer:
@@ -78,14 +95,22 @@ class Signer:
 
 
 class TokenVault:
+    """Encrypts with the newest key and still opens what older keys sealed, so a key can be rotated."""
+
     def __init__(self, settings: Settings):
-        self._fernet = Fernet(settings.effective_token_key)
+        self._fernet = MultiFernet([Fernet(key) for key in settings.token_keys])
 
     def seal(self, token: str) -> str:
         return self._fernet.encrypt(token.encode()).decode()
 
     def open(self, sealed: str) -> str:
-        return self._fernet.decrypt(sealed.encode()).decode()
+        try:
+            return self._fernet.decrypt(sealed.encode()).decode()
+        except InvalidToken:
+            raise HevyKeyLost from None
+
+    def reseal(self, sealed: str) -> str:
+        return self.seal(self.open(sealed))
 
 
 def webhook_signature_ok(secret: str, body: bytes, header: str | None) -> bool:
@@ -93,25 +118,59 @@ def webhook_signature_ok(secret: str, body: bytes, header: str | None) -> bool:
     return bool(secret) and hmac.compare_digest(expected.encode(), (header or "").encode())
 
 
-class IpQuota:
-    """Per-address counter for demo creation. In memory: it slows abuse down, it is not an account limit."""
-    MAX_ADDRESSES = 10_000
+def from_own_site(headers: Headers, settings: Settings) -> bool:
+    """For the two sign-in routes, which run before there is a session to tie a CSRF token to."""
+    if site := headers.get("sec-fetch-site"):
+        return site in {"same-origin", "none"}
+    # Browsers without Fetch Metadata. In development the page may come from another port, so nothing to compare.
+    origin = headers.get("origin")
+    return origin is None or not settings.secure_cookies or origin == settings.public_url.rstrip("/")
 
-    def __init__(self, limit: int = 20, window_s: float = 3600):
+
+def client_address(request: HTTPConnection, trusted_proxies: int) -> str:
+    """The address our outermost own proxy saw. Entries further left are whatever the client sent."""
+    hops = [hop.strip() for value in request.headers.getlist("x-forwarded-for") for hop in value.split(",")]
+    address = request.client.host if request.client else "unknown"
+    if trusted_proxies and hops:
+        address = hops[-min(trusted_proxies, len(hops))]
+    try:
+        parsed = ipaddress.ip_address(address)
+    except ValueError:
+        return address[:64]
+    # One IPv6 customer holds at least a /64, so single addresses mean nothing.
+    return str(ipaddress.ip_network((parsed, 64), strict=False)) if parsed.version == 6 else str(parsed)
+
+
+class Quota:
+    """Sliding window per key. In memory: it slows abuse down, it is not an account limit."""
+    MAX_KEYS = 10_000
+
+    def __init__(self, limit: int, window_s: float):
         self.limit, self.window_s = limit, window_s
         self._hits: dict[str, deque[float]] = {}
 
-    def allow(self, address: str) -> bool:
+    def allow(self, key: str) -> bool:
         now = time.monotonic()
-        if len(self._hits) > self.MAX_ADDRESSES:
-            self._hits = {a: h for a, h in self._hits.items() if h and h[-1] > now - self.window_s}
-        hits = self._hits.setdefault(address, deque())
+        if key not in self._hits and len(self._hits) >= self.MAX_KEYS:
+            del self._hits[next(iter(self._hits))]
+        hits = self._hits.setdefault(key, deque())
         while hits and hits[0] <= now - self.window_s:
             hits.popleft()
         if len(hits) >= self.limit:
             return False
         hits.append(now)
         return True
+
+
+class UserSlots:
+    """Lets one user run a few requests at a time. The rest wait, without a thread or a database connection."""
+
+    def __init__(self, per_user: int):
+        self._per_user = per_user
+        self._slots: WeakValueDictionary[str, asyncio.Semaphore] = WeakValueDictionary()
+
+    def __call__(self, user_id: str) -> asyncio.Semaphore:
+        return self._slots.setdefault(user_id, asyncio.Semaphore(self._per_user))
 
 
 class SecurityHeaders:
@@ -145,16 +204,59 @@ class SecurityHeaders:
         await self.app(scope, receive, send_with_headers)
 
 
-class BodyLimit:
-    def __init__(self, app: ASGIApp, max_upload_mb: int):
+class ErrorBoundary:
+    """Answers unexpected errors, and logs where they happened but not their text, which can quote user data."""
+
+    def __init__(self, app: ASGIApp):
         self.app = app
-        self.limits = {"/api/analyses": TRACKED_SET_LIMIT,
-                       "/api/analyses/upload": max_upload_mb * 1_000_000 + MULTIPART_OVERHEAD}
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        limit = self.limits.get(scope["path"], JSON_BODY_LIMIT)
+        started = False
+
+        async def tracking(message: Message) -> None:
+            nonlocal started
+            started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, tracking)
+        except Exception as error:
+            log.error("Unhandled error in %s %r\n%s", scope["method"], scope["path"], _where(error))
+            if started:     # too late for another answer; the server closes the connection
+                raise RuntimeError("The response was cut short by the error logged above.") from None
+            body = ApiError(code="internal", message="Something went wrong on our side. Try again.")
+            await JSONResponse(body.model_dump(), 500)(scope, receive, send)
+
+
+def _where(error: BaseException | None) -> str:
+    parts = []
+    while error:
+        parts.append(f"{type(error).__name__}\n{''.join(traceback.format_tb(error.__traceback__))}")
+        error = error.__cause__ or error.__context__
+    return "caused by ".join(parts)
+
+
+class BodyLimit:
+    """`admit` runs before a large body is read: without it anyone could make us receive and parse one."""
+
+    def __init__(self, app: ASGIApp, max_upload_mb: int, admit: Callable[[Request], Awaitable[None]]):
+        self.app, self.admit = app, admit
+        self.limits = {ANALYSES_PATH: TRACKED_SET_LIMIT,
+                       UPLOAD_PATH: max_upload_mb * 1_000_000 + MULTIPART_OVERHEAD}
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        limit = JSON_BODY_LIMIT
+        if scope["method"] == "POST" and scope["path"] in self.limits:
+            try:
+                await self.admit(Request(scope))
+            except AppError as error:
+                refusal = ApiError(code=error.code, message=error.message)
+                return await JSONResponse(refusal.model_dump(), error.status)(scope, receive, send)
+            limit = self.limits[scope["path"]]
         declared = Headers(scope=scope).get("content-length", "0")
         received = 0
 

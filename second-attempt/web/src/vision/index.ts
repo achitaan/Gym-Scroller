@@ -1,11 +1,11 @@
 import type { Calibration, TrackedFrame, TrackedSet } from "@/contracts";
-import type { BarObservation } from "./bar";
+import { type BarObservation, type Shift, steady } from "./bar";
 import type { BarRequest } from "./bar.worker";
 import { type Circle, findCircle } from "./circle";
 import { MODEL_CACHE, MODEL_URL, type PlateBox } from "./detector";
 import type { DetectorRequest } from "./detector.worker";
 import { grayFromRgba } from "./image";
-import { type GrabbedFrame, VideoFrames, throwIfAborted } from "./ingest";
+import { type GrabbedFrame, VideoFrames, abortable, keepAwake, throwIfAborted } from "./ingest";
 import { POSE_MODEL, PoseEstimator, type PoseResult } from "./pose";
 import type { PoseRequest } from "./pose.worker";
 import { WorkerClient } from "./rpc";
@@ -15,6 +15,7 @@ export type { PlateSeed, TrackOptions, TrackProgress, VisionApi } from "./types"
 
 const DEFAULT_FPS = 30;
 const POSE_FPS = 10;                  // joints move slower than the noise in single-frame landmarks; the bar needs the full rate
+const POSE_TIMEOUT_MS = 20_000;       // far beyond the slowest phone: the model has stopped answering
 const MAX_FRAMES = 7200;              // contract limit of TrackedSet.frames
 const DEFAULT_RADIUS = 0.06;          // of frame height, when no rim is visible
 const UNMEASURED_SCORE = 0.1;         // a tap with a guessed radius
@@ -82,16 +83,6 @@ function calibrate(radiusPx: number, plateDiameterM: number): Calibration {
   };
 }
 
-/** The wanted frame may already be on screen, in which case nothing new is presented until the video moves away and back. */
-async function openingFrame(frames: VideoFrames, time: number, signal?: AbortSignal): Promise<GrabbedFrame> {
-  const shown = await frames.grab(time, Infinity, signal);
-  if (shown) return shown;
-  await frames.grab(time > 0.5 ? time - 0.5 : time + 0.5, Infinity, signal);
-  const again = await frames.grab(time, Infinity, signal);
-  if (!again) throw new Error("This video could not be read frame by frame in your browser.");
-  return again;
-}
-
 async function trackSet(opts: TrackOptions): Promise<TrackedSet> {
   const { video, seed, signal, onProgress } = opts;
   throwIfAborted(signal);
@@ -99,16 +90,21 @@ async function trackSet(opts: TrackOptions): Promise<TrackedSet> {
   const returnTo = video.currentTime;
   const frames = new VideoFrames(video), k = frames.scale;
   const bar = barClient();
-  let pose: PoseSource | null = null;
-  const stop = () => bar.close();
+  const loading = openPose();
+  let pose: PoseSource | null | undefined;      // undefined until loading is over
+  const stop = () => {
+    bar.close();
+    if (!pose) return;
+    pose.close();
+    pose = null;
+  };
   signal?.addEventListener("abort", stop);
+  const letSleep = keepAwake();
   try {
     onProgress?.({ stage: "loading_models", fraction: 0 });
-    const loading = openPose();
     const duration = await frames.duration(signal);
     const measuredFps = await frames.sourceFps(signal);
-    pose = await loading;
-    throwIfAborted(signal);
+    pose = await abortable(loading, signal);
 
     const start = Math.max(0, opts.range?.start ?? 0), end = Math.min(duration, opts.range?.end ?? duration);
     const target = opts.targetFps ?? DEFAULT_FPS, sourceFps = measuredFps ?? target;
@@ -117,10 +113,11 @@ async function trackSet(opts: TrackOptions): Promise<TrackedSet> {
     const poseEvery = Math.max(1, Math.round(1 / (step * POSE_FPS)));
     const seedTime = Math.min(end, Math.max(start, opts.seedTime));
     const total = Math.max(1, Math.floor((end - start) / step));
-    const out: TrackedFrame[] = [];
+    const out: TrackedFrame[] = [], shifts = new Map<TrackedFrame, Shift | null>();
+    const where = pose?.where;
     let done = 0;
 
-    const first = await openingFrame(frames, seedTime, signal);
+    const first = await frames.opening(seedTime, signal);
     // Aim at the middle of each frame's display interval so rounding never picks a neighbour.
     const aim = (n: number, dir: 1 | -1) => first.t + dir * n * step + 0.5 / sourceFps;
     const seedInFrame = { x: toWorking(seed.x, k), y: toWorking(seed.y, k), radius: seed.radius / k };
@@ -128,7 +125,15 @@ async function trackSet(opts: TrackOptions): Promise<TrackedSet> {
     // The bar must not wait for the slower pose model: poses fill their frames in when they are ready, one behind at most.
     let posing: Promise<void> = Promise.resolve(), freshPose: TrackedFrame["pose"] = null;
     const addPose = async (f: GrabbedFrame, frame: TrackedFrame, stepMs: number) => {
-      const r = await pose?.detect(f.rgba, stepMs);
+      if (!pose) return;
+      let timer = 0;
+      const late = new Promise<never>((_, reject) => { timer = window.setTimeout(() => reject(new Error("The pose model stopped.")), POSE_TIMEOUT_MS); });
+      const r = await Promise.race([pose.detect(f.rgba, stepMs), late]).catch(() => {
+        // The bar is what the speeds come from. Joints without a pose are reported as missing, which they are.
+        pose?.close();
+        pose = null;
+        return null;
+      }).finally(() => clearTimeout(timer));
       if (!r) return;
       frame.pose = freshPose = r.pose.map((p) => ({ ...p, x: p.x * k, y: p.y * k }));
       frame.world = r.world;
@@ -144,6 +149,7 @@ async function trackSet(opts: TrackOptions): Promise<TrackedSet> {
         world: null,
       };
       out.push(frame);
+      shifts.set(frame, b.camera ?? null);
       done++;
       onProgress?.({
         stage: "tracking", fraction: Math.min(0.99, done / total), t: f.t,
@@ -156,7 +162,7 @@ async function trackSet(opts: TrackOptions): Promise<TrackedSet> {
 
     const walk = async (dir: 1 | -1) => {
       await askBar(bar, { kind: "seed", frame: packed(first.rgba), t: first.t, seed: seedInFrame });
-      if (dir === 1) await addPose(first, record(first, { ...seedInFrame, score: 1 }), 1000);
+      if (dir === 1) await addPose(first, record(first, { ...seedInFrame, score: 1, camera: { x: 0, y: 0 } }), 1000);
       const inRange = (n: number) => { const t = aim(n, dir); return dir === 1 ? t < end : t >= start && t > 0; };
       let last = first.t, n = 1;
       let next = inRange(n) ? frames.grab(aim(n, dir), step, signal) : null;
@@ -184,6 +190,7 @@ async function trackSet(opts: TrackOptions): Promise<TrackedSet> {
 
     onProgress?.({ stage: "finishing", fraction: 1 });
     out.sort((a, b) => a.t - b.t);
+    const steadied = steady(out, shifts, k);
     const span = out.at(-1)!.t - out[0]!.t;
     const analysedFps = span > 0 ? (out.length - 1) / span : sourceFps;
     return {
@@ -193,9 +200,9 @@ async function trackSet(opts: TrackOptions): Promise<TrackedSet> {
         ? calibrate(seed.radius, opts.plateDiameterM)
         : { method: "none", metres_per_pixel: null, sigma_rel: null, plate_diameter_m: null },
       frames: out,
-      pose_model: pose ? POSE_MODEL : null,
-      bar_model: "plate-lk-template/1",
-      runtime: pose ? `browser: mediapipe/${pose.where}, typescript/worker` : "browser: typescript/worker",
+      pose_model: where ? POSE_MODEL : null,
+      bar_model: steadied ? "plate-lk-template/2, camera movement removed" : "plate-lk-template/2",
+      runtime: where ? `browser: mediapipe/${where}, typescript/worker` : "browser: typescript/worker",
       recorded_at: null,
     };
   } catch (err) {
@@ -203,8 +210,9 @@ async function trackSet(opts: TrackOptions): Promise<TrackedSet> {
     throw err;
   } finally {
     signal?.removeEventListener("abort", stop);
-    bar.close();
-    pose?.close();
+    stop();
+    if (pose === undefined) void loading.then((p) => p?.close());
+    letSleep();
     video.currentTime = returnTo;
   }
 }
@@ -271,7 +279,7 @@ async function findPlate(video: HTMLVideoElement, signal?: AbortSignal): Promise
   signal?.addEventListener("abort", stop);
   try {
     // A freshly loaded video can report data before it has painted anything, and would be read as a black picture.
-    const img = (await openingFrame(frames, video.currentTime, signal)).rgba;
+    const img = (await frames.opening(video.currentTime, signal)).rgba;
     const bar = own(barClient());
     const detected = await detectPlate(img, frames.scale, bar, own);
     throwIfAborted(signal);

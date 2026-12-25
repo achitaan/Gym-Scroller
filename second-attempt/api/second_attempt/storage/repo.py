@@ -61,6 +61,9 @@ class Repo:
         query = select(func.count()).select_from(WorkoutRow).where(WorkoutRow.user_id == self.user_id)
         return await self.db.scalar(query) or 0
 
+    async def oldest_start(self) -> datetime | None:
+        return await self.db.scalar(select(func.min(WorkoutRow.start_time)).where(WorkoutRow.user_id == self.user_id))
+
     async def save_workouts(self, workouts: Iterable[Workout], replace_all: bool = False) -> None:
         if replace_all:
             await self._clear(WorkoutRow)
@@ -79,6 +82,9 @@ class Repo:
     async def replace_templates(self, templates: Iterable[ExerciseTemplate]) -> None:
         await self._clear(TemplateRow)
         await self._upsert(TemplateRow, [{"id": t.id, "doc": t.model_dump(mode="json")} for t in templates])
+
+    async def save_template(self, template: ExerciseTemplate) -> None:
+        await self._upsert(TemplateRow, [{"id": template.id, "doc": template.model_dump(mode="json")}])
 
     async def routines(self) -> list[Routine]:
         docs = await self.db.scalars(select(RoutineRow.doc).where(RoutineRow.user_id == self.user_id)

@@ -84,15 +84,6 @@ export const api = {
   analyses: () => get<SetAnalysis[]>("/analyses"),
   analysis: (analysisId: string) => get<SetAnalysis>(`/analyses/${id(analysisId)}`),
   deleteAnalysis: (analysisId: string) => request<void>("DELETE", `/analyses/${id(analysisId)}`),
-  /** Opt-in server vision. Only call after the lifter ticked an explicit consent. */
-  uploadVideo: (file: File, lift: Lift, loadKg: number | null) => {
-    const f = new FormData();
-    f.set("file", file);
-    f.set("lift", lift);
-    if (loadKg != null) f.set("load_kg", String(loadKg));
-    f.set("consent", "true");
-    return post<SetAnalysis>("/analyses/upload", f);
-  },
   experimentFromAnalysis: (analysisId: string) => post<Experiment>(`/analyses/${id(analysisId)}/experiment`),
   experiments: () => get<Experiment[]>("/experiments"),
   saveExperiment: (draft: Experiment) => post<Experiment>("/experiments", draft),

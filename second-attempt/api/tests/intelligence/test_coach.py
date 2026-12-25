@@ -297,3 +297,61 @@ def test_demo_lifter_reads_as_one_story():
     assert first.experiment.changes[0].template_id == "demo-pause-squat"
     assert second.lift is Lift.bench and second.title.startswith("Keep your back-off")
     assert b == coach(log, now.date(), [filmed], [tested], DEMO_TEMPLATES)
+
+
+def test_no_extra_work_while_volume_has_jumped():
+    log = stalled()
+    day = last_day(log)
+    log += [workout(day + timedelta(days=d), [LoggedSet(index=i, weight_kg=60, reps=12) for i in range(12)], PULLDOWN,
+                    id=f"extra{d}") for d in (1, 2)]
+    b = coach(log, day + timedelta(days=2), [analysis(FailurePattern.grind_sticking, day=day)],
+              templates=[*TEMPLATES, PULLDOWN])
+    assert "Hold your volume steady this week" in {r.title for r in b.recommendations}
+    assert all(r.experiment is None for r in b.recommendations)
+
+
+def test_coming_back_from_a_break_pauses_a_running_test_and_heavy_films():
+    before = stalled()
+    log = after_change(before, 2)
+    b = coach(log, last_day(log) + timedelta(days=30), [], [paused_test(before)])
+    assert "spoils the test you were running" in b.recommendations[0].body
+    assert not {"film", "experiment", "deload"} & {r.kind for r in b.recommendations}
+
+
+def test_training_every_two_weeks_is_not_a_layoff():
+    log = simulate(lambda d: 180, list(range(0, 150, 14)), noise=0.01)
+    b = coach(log, last_day(log) + timedelta(days=15))
+    assert "coming back" not in b.headline
+
+
+def test_no_trend_advice_for_a_lift_you_stopped():
+    log = stalled() + simulate(lambda d: 100 + d / 7, twice_weekly(14), template=OF_LIFT[Lift.bench], noise=0.01)
+    assert all(r.lift is not Lift.squat for r in coach(log, last_day(log)).recommendations)
+
+
+def test_video_baseline_needs_two_weeks_not_only_five_videos():
+    videos = [analysis(FailurePattern.grind_sticking, id=f"a{i}", day=START + timedelta(days=2 * i)) for i in range(5)]
+    exp = design(videos[0], None, [], datetime(2026, 1, 5, 20, tzinfo=UTC), "e1")
+    exp = exp.model_copy(update={"status": ExperimentStatus.running, "started_on": START})
+    b = coach([], START + timedelta(days=8), videos, [exp], templates=[])
+    assert b.headline == "Your squat test needs 1 more session before you change anything."
+    assert "film 1 more session at the same load" in b.recommendations[0].body
+
+
+def test_three_workouts_are_not_enough_for_a_meet_plan():
+    log = [workout(START + timedelta(days=i), [single(150)], t) for i, t in enumerate(OF_LIFT.values())]
+    assert "open_meet" not in {r.action for r in coach(log, last_day(log)).recommendations}
+
+
+def test_pull_ups_and_runs_are_seen_but_cannot_be_followed():
+    pull_up = ExerciseTemplate(id="PU", title="Pull Up", type="bodyweight_reps", equipment="none")
+    run = ExerciseTemplate(id="RUN", title="Running", type="distance_duration", equipment="none")
+    log = [
+        workout(START + timedelta(days=3 * i), [LoggedSet(index=0, reps=8)], pull_up)
+        if i % 2
+        else workout(START + timedelta(days=3 * i), [LoggedSet(index=0, distance_m=5000, duration_s=1600)], run)
+        for i in range(12)
+    ]
+    b = coach(log, last_day(log), templates=[pull_up, run])
+    assert b.headline == "Your log has no exercise with enough weighted sets to follow yet."
+    assert b.recommendations[0].evidence[0].text == "12 workouts logged so far."

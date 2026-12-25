@@ -12,7 +12,13 @@ MAX_BYTES = 200 * 1024 * 1024
 MAX_DURATION_S = 120.0            # a set of ten with a long walkout fits; 7200 frames at 60 fps is the contract limit
 MAX_FPS = 60.0
 MAX_SIDE_PX = 4096
+MAX_SOURCE_FRAMES = 28_800        # 120 seconds at 240 fps, the fastest slow motion phones record
 WORKING_SIDE_PX = 1280            # tracking above this costs time without improving the centre
+
+
+# FFmpeg also opens playlists, whose text can point it at other files on this server.
+QUICKTIME_ATOMS = {b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip"}
+EBML = b"\x1a\x45\xdf\xa3"        # WebM and Matroska
 
 
 class VideoError(ValueError):
@@ -39,10 +45,18 @@ def _open(path: Path, max_bytes: int) -> cv2.VideoCapture:
         raise VideoError("The video file is missing.")
     if path.stat().st_size > max_bytes:
         raise VideoError(f"The video is larger than {max_bytes // (1024 * 1024)} MB. Trim it to the set.")
+    with path.open("rb") as file:
+        head = file.read(8)
+    if head[4:] not in QUICKTIME_ATOMS and head[:4] != EBML:
+        raise VideoError("This file could not be read as a video. Use an MP4, MOV or WebM file.")
     capture = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG)
     if not capture.isOpened():
         capture.release()
         raise VideoError("This file could not be read as a video.")
+    # Before the first frame is unpacked: a tiny file can hold a frame that needs gigabytes.
+    if max(capture.get(cv2.CAP_PROP_FRAME_WIDTH), capture.get(cv2.CAP_PROP_FRAME_HEIGHT)) > MAX_SIDE_PX:
+        capture.release()
+        raise VideoError(f"The video is larger than {MAX_SIDE_PX} pixels on one side. Export it at 1080p.")
     capture.set(cv2.CAP_PROP_ORIENTATION_AUTO, 1)
     return capture
 
@@ -57,8 +71,6 @@ def probe(path: str | Path, max_bytes: int = MAX_BYTES) -> VideoInfo:
         fps = float(capture.get(cv2.CAP_PROP_FPS))
     finally:
         capture.release()
-    if max(width, height) > MAX_SIDE_PX:
-        raise VideoError(f"The video is larger than {MAX_SIDE_PX} pixels on one side. Export it at 1080p.")
     return VideoInfo(width, height, fps if np.isfinite(fps) and fps > 0 else 0.0)
 
 
@@ -74,6 +86,8 @@ def iter_frames(path: str | Path, target_fps: float = 30.0, *, max_bytes: int = 
     try:
         while capture.grab():
             index += 1
+            if index >= MAX_SOURCE_FRAMES:
+                raise VideoError("The video has too many frames. Trim it to the set.")
             stamp = capture.get(cv2.CAP_PROP_POS_MSEC) / 1000
             first = stamp if first is None else first
             t = stamp - first

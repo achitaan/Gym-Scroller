@@ -9,6 +9,8 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from itertools import pairwise
+from statistics import median
 
 from second_attempt.contracts import (
     CoachBrief,
@@ -25,10 +27,20 @@ from second_attempt.contracts import (
     SetAnalysis,
     SetType,
     TrendVerdict,
+    UnitSystem,
     Workout,
 )
 
-from .experiments import LIFT_NAME, MIN_BASELINE, MIN_LIKELIHOOD, SESSIONS_PER_ARM, design, observe
+from .experiments import (
+    LIFT_NAME,
+    MAX_GAP_DAYS,
+    MIN_BASELINE,
+    MIN_BASELINE_SPAN,
+    MIN_LIKELIHOOD,
+    SESSIONS_PER_ARM,
+    design,
+    observe,
+)
 from .lifts import exercise_lift, index_templates
 from .progress import WINDOW_DAYS, exercise_points, fit_trend
 from .strength import is_missed
@@ -38,7 +50,9 @@ RECENT_DAYS = 28  # four weeks: misses, filmed sets and RPE habits older than th
 CONCLUDED_DAYS = 42  # a finished test stays worth mentioning for one more block
 LAYOFF_DAYS = 14  # after about two weeks off, resuming at the old load is a poor bet
 # Days off and the share of old working weights to restart at. Cautious convention, not a measurement.
-RESTART = ((84, 70), (28, 80), (0, 90))
+RESTART = ((182, 60), (84, 70), (28, 80), (0, 90))
+USUAL_GAPS = 12  # recent gaps between workouts that say what is normal for you
+QUIET_DAYS = 21  # a lift not trained for three weeks is not on a plan, so advice on its trend would be out of date
 SPIKE_RATIO = 1.5  # last 7 days against the average of the four weeks before
 SPIKE_ACTIVE_WEEKS = 3  # of those four, otherwise there is no usual week to compare with
 SPIKE_MIN_SETS = 10  # below this a ratio is meaningless
@@ -62,6 +76,7 @@ _USEFULNESS = {
     "stall": 0.65,
     "concluded": 0.6,
     "accessory": 0.5,
+    "accessory_stall": 0.5,
     "unclear": 0.5,
     "first_step": 0.5,
     "film": 0.45,
@@ -69,6 +84,8 @@ _USEFULNESS = {
     "meet": 0.4,
     "keep_going": 0.3,
 }
+_ADDS_WORK = {"hypothesis", "proposed", "stall", "accessory_stall"}  # never while volume has just jumped
+_FINE_WHILE_RETURNING = {"layoff", "read_result", "concluded", "log_rpe"}  # everything else assumes normal training
 _WHOLE_LOG = {"layoff", "spike", "log_rpe"}  # about all training; their lift only says which history to open
 
 
@@ -140,12 +157,15 @@ def _change_name(exp: Experiment) -> str:
 
 
 # ---------- your tests ----------
-def _from_experiments(experiments: list[Experiment], today: date) -> list[_Candidate]:
+def _from_experiments(
+    experiments: list[Experiment], known: set[str], falling: set[Lift], today: date
+) -> list[_Candidate]:
     out = []
     for exp in experiments:
         name, change = LIFT_NAME[exp.lift], _change_name(exp)
         source = "hevy" if exp.metric == "e1rm" else "video"
-        ref = exp.observations[-1].source_ref if exp.observations else f"experiment:{exp.id}"
+        refs = [o.source_ref for o in exp.observations if o.source_ref in known]  # you may have deleted a workout
+        ref = refs[-1] if refs else f"experiment:{exp.id}"
         done = sum(o.arm == "intervention" for o in exp.observations)
         counted = Evidence(
             text=f"{done} of {_count(exp.sessions_per_arm, 'session')} counted since the change.",
@@ -168,7 +188,7 @@ def _from_experiments(experiments: list[Experiment], today: date) -> list[_Candi
                 )
             )
         elif exp.status is ExperimentStatus.running:
-            out.append(_running(exp, name, change, done, counted))
+            out.append(_running(exp, name, change, done, counted, exp.lift in falling))
         elif exp.status is ExperimentStatus.proposed:
             out.append(
                 _candidate(
@@ -190,12 +210,17 @@ def _from_experiments(experiments: list[Experiment], today: date) -> list[_Candi
     return out
 
 
-def _running(exp: Experiment, name: str, change: str, done: int, counted: Evidence) -> _Candidate:
-    baseline = sum(o.arm == "baseline" for o in exp.observations)
-    if not done and baseline < MIN_BASELINE:
-        left = MIN_BASELINE - baseline
+def _running(exp: Experiment, name: str, change: str, done: int, counted: Evidence, falling: bool) -> _Candidate:
+    before = [o.day for o in exp.observations if o.arm == "baseline"]
+    span = (max(before) - min(before)).days if before else 0
+    if not done and (len(before) < MIN_BASELINE or span < MIN_BASELINE_SPAN):
+        left = max(1, MIN_BASELINE - len(before))
         headline = f"Your {name} test needs {_count(left, 'more session')} before you change anything."
-        body = f"Train as you do now and film {_count(left, 'more session')} first. {exp.baseline.instruction}"
+        body = (
+            f"Train as you do now and film {_count(left, 'more session')} at the same load first. You need "
+            f"{MIN_BASELINE} in total, spread over at least two weeks. Without them there is nothing to compare "
+            "against."
+        )
         title = f"Finish the first half of your {name} test"
     else:
         left = max(1, exp.sessions_per_arm - done)
@@ -205,6 +230,8 @@ def _running(exp: Experiment, name: str, change: str, done: int, counted: Eviden
         added = next((c.title for c in exp.changes if c.kind == "add_exercise" and c.title), None)
         if added and not done:
             body += f" Sessions count from the one after you first log {added}."
+        if falling:
+            body += f" Your {name} max is falling at the moment. If the main sets keep getting worse, stop the test."
     return _candidate(
         "running",
         headline,
@@ -231,6 +258,12 @@ def _concluded(exp: Experiment, name: str, change: str, source: str, ref: str) -
             f"Drop the {change}",
             "A gain as large as you set out to find is unlikely given your sessions. Take the change out and spend the "
             "effort elsewhere.",
+        )
+        if exp.pattern is not FailurePattern.load_jump
+        else (
+            "Choose load jumps by feel again",
+            "Smaller jumps alone did not bring the gain you set out to find. That is no reason for jumps you miss: "
+            "keep to weights you expect to finish.",
         ),
         ExperimentVerdict.inconclusive: (
             f"Treat the {change} as optional",
@@ -291,6 +324,7 @@ def _from_analyses(
     experiments: list[Experiment],
     now: datetime,
     may_test: bool,
+    units: UnitSystem,
 ) -> list[_Candidate]:
     out = []
     for lift, a in latest.items():
@@ -331,7 +365,7 @@ def _from_analyses(
             continue
         if not may_test or any(e.source_analysis_id == a.id for e in experiments):
             continue
-        draft = design(a, progress.get(lift), templates, now, f"draft-{a.id}")
+        draft = design(a, progress.get(lift), templates, now, f"draft-{a.id}", units=units)
         if draft and not _already_tried(draft, experiments):
             finding = Evidence(text=f"{top.title.rstrip('.')}.", source="video", ref=ref)
             out.append(
@@ -364,11 +398,14 @@ def _from_progress(
     experiments: list[Experiment],
     now: datetime,
     may_test: bool,
+    units: UnitSystem,
 ) -> list[_Candidate]:
     out = []
     today, by_id = now.date(), index_templates(templates)
     limits = ["Estimated maxes come from rep formulas, not from tested singles."]
     for p in trained:
+        if (today - p.points[-1].day).days > QUIET_DAYS:
+            continue
         lift, name, sure = p.lift, LIFT_NAME[p.lift], p.slope_kg_per_week.confidence
         trend = Evidence(
             text=p.verdict_reason,
@@ -392,18 +429,18 @@ def _from_progress(
                 )
             )
         elif p.verdict is TrendVerdict.flat and may_test:
-            draft = design(None, p, templates, now, f"draft-{lift}-{today}")
+            draft = design(None, p, templates, now, f"draft-{lift}-{today}", units=units)
             if draft and not _already_tried(draft, experiments):
                 out.append(
                     _candidate(
                         "stall",
-                        f"Your estimated {name} max has levelled off.",
+                        f"Your estimated {name} max shows no clear change.",
                         f"Test {_change_name(draft)} for {_count(draft.sessions_per_arm, 'session')}",
                         draft.intervention.instruction,
                         "experiment",
                         max(0.5, sure),
                         [trend],
-                        [*limits, "The log shows that you levelled off, not why."],
+                        [*limits, "A slow gain can hide in normal scatter, and the log cannot show the cause."],
                         lift,
                         "open_experiment",
                         draft,
@@ -441,7 +478,8 @@ def _from_progress(
                     "missed",
                     f"You logged {len(misses)} missed or failed {name} sets in the last {RECENT_DAYS} days.",
                     f"Film your next heavy {name}",
-                    "One side-on video can show where the bar slows down, which the log cannot.",
+                    "Until you know why, stop a set when the next rep is in doubt. Pick a weight you expect to finish. "
+                    "One side-on video of it can show where the bar slows down, which the log cannot.",
                     "film",
                     0.8,
                     [
@@ -459,7 +497,6 @@ def _from_progress(
             )
         elif (
             filmed is None
-            and (today - p.points[-1].day).days <= RECENT_DAYS
             and (not latest or p.verdict is not TrendVerdict.improving)
         ):
             out.append(
@@ -485,17 +522,23 @@ def _working_sets(workout: Workout) -> list[LoggedSet]:
     return [s for e in workout.exercises for s in e.sets if s.type is not SetType.warmup and s.reps]
 
 
-def _from_load(workouts: list[Workout], today: date, lift: Lift | None) -> list[_Candidate]:
+def _from_load(workouts: list[Workout], today: date, lift: Lift | None, testing: bool) -> list[_Candidate]:
     """A long break or a sudden jump in working sets, over all exercises. ``workouts`` is oldest first."""
     if not workouts:
         return []
     breaks = [
         ((_day(b) - _day(a)).days, a)
-        for a, b in zip(workouts, workouts[1:], strict=False)
+        for a, b in pairwise(workouts)
         if (today - _day(b)).days < 7
     ]
     off, before = max([*breaks, ((today - _day(workouts[-1])).days, workouts[-1])], key=lambda b: b[0])
-    if off >= LAYOFF_DAYS:
+    gaps = [(_day(b) - _day(a)).days for a, b in pairwise(workouts)][-USUAL_GAPS:]
+    if off >= max(LAYOFF_DAYS, 2 * median(gaps) if gaps else 0):
+        test = ""
+        if testing and off > MAX_GAP_DAYS:
+            test = " A break this long spoils the test you were running, so start it again once you are back to normal."
+        elif testing:
+            test = " Leave the test you were running until then."
         share = next(percent for days, percent in RESTART if off >= days)
         return [
             _candidate(
@@ -503,7 +546,7 @@ def _from_load(workouts: list[Workout], today: date, lift: Lift | None) -> list[
                 f"You are coming back from {off} days off.",
                 "Ease back in this week",
                 f"Start at about {share}% of your old working weights and stop with three reps in reserve. Add load "
-                "once two sessions feel normal.",
+                f"once two sessions feel normal.{test}",
                 "load",
                 0.9,
                 [
@@ -536,8 +579,8 @@ def _from_load(workouts: list[Workout], today: date, lift: Lift | None) -> list[
             "spike",
             "You trained much more than usual this week.",
             "Hold your volume steady this week",
-            f"You did {weeks[0]} working sets in the last 7 days. Your usual week has about {usual:.0f}. Do not add "
-            "more until this feels routine, or the next sessions will mostly show fatigue.",
+            f"You did {weeks[0]} working sets in the last 7 days. Your usual week has about {usual:.0f}. Do no "
+            "more than this, and go back towards your usual week if your next session feels worse.",
             "load",
             0.75,
             [
@@ -573,7 +616,7 @@ def _from_other_exercises(workouts: list[Workout], templates: list[ExerciseTempl
                 "load",
             ),
             TrendVerdict.flat: (
-                f"{name} has levelled off.",
+                f"{name} shows no clear change.",
                 f"Change one thing on {name}",
                 "Add one set, or take your sets a rep closer to failure. Pick one and hold it for four weeks.",
                 "load",
@@ -587,7 +630,7 @@ def _from_other_exercises(workouts: list[Workout], templates: list[ExerciseTempl
         }[trend.verdict]
         return [
             _candidate(
-                "accessory",
+                "accessory_stall" if trend.verdict is TrendVerdict.flat else "accessory",
                 headline,
                 title,
                 advice,
@@ -629,7 +672,8 @@ def _from_logging(
             0.8,
             [
                 Evidence(
-                    text=f"{sum(rated)} of your last {_count(len(rated), 'top set')} have an RPE.",
+                    text=f"{sum(rated)} of your last {len(rated)} top sets {'has' if sum(rated) == 1 else 'have'} an "
+                    "RPE.",
                     source="hevy",
                     ref=f"workout:{recent[-1].id}",
                 )
@@ -660,7 +704,9 @@ def _first_step(log: list[Workout], analyses: list[SetAnalysis]) -> _Candidate:
     )
     return _candidate(
         "first_step",
-        "There is not enough in your log yet to say more.",
+        "Your log has no exercise with enough weighted sets to follow yet."
+        if log
+        else "There is not enough in your log yet to say more.",
         "Log four sessions of one main exercise",
         f"Four sessions over three weeks allow a first trend. About {SESSIONS_PER_ARM} more allow a test.",
         "log_better",
@@ -677,6 +723,8 @@ def brief(
     analyses: list[SetAnalysis],
     experiments: list[Experiment],
     now: datetime,
+    *,
+    units: UnitSystem = UnitSystem.metric,
 ) -> CoachBrief:
     """At most three recommendations, the most useful first, each pointing at the records it rests on."""
     today = now.date()
@@ -693,14 +741,16 @@ def brief(
 
     experiments = [observe(e, log, analyses, templates) if e.status in ACTIVE else e for e in experiments]
     active = sum(e.status in ACTIVE for e in experiments)
-    candidates = _from_experiments(experiments, today)
+    known = {f"workout:{w.id}" for w in log} | {f"analysis:{a.id}" for a in analyses}
+    falling = {p.lift for p in trained if p.verdict is TrendVerdict.declining}
+    candidates = _from_experiments(experiments, known, falling, today)
     steps.append(
         f"Checked your tests: {active} running, {len(experiments) - active} not running."
         if experiments
         else "Checked your tests: you have none yet."
     )
 
-    load = _from_load(log, today, lately)
+    load = _from_load(log, today, lately, any(e.status is ExperimentStatus.running for e in experiments))
     candidates += load
     if log:
         found = {"layoff": "a long break", "spike": "a sudden jump in working sets"}
@@ -710,11 +760,13 @@ def brief(
             + "."
         )
     returning = any(c.signal == "layoff" for c in load)
-    # One test at a time, none waiting to start, and never while getting back into training.
-    may_test = not returning and not any(e.status in (*ACTIVE, ExperimentStatus.proposed) for e in experiments)
+    spiking = any(c.signal == "spike" for c in load)
+    # One test at a time, none waiting to start, and never while getting back into training or after a jump in volume.
+    pending = any(e.status in (*ACTIVE, ExperimentStatus.proposed) for e in experiments)
+    may_test = not (returning or spiking or pending)
 
     latest = _latest_filmed(analyses, now)
-    candidates += _from_analyses(latest, by_lift, templates, experiments, now, may_test)
+    candidates += _from_analyses(latest, by_lift, templates, experiments, now, may_test, units)
     steps.append(
         f"Looked at your filmed sets: {len(analyses)} in total, using the latest per lift from the last "
         f"{RECENT_DAYS} days ({len(latest)})."
@@ -722,17 +774,17 @@ def brief(
         else "Looked for filmed sets and found none."
     )
 
-    candidates += _from_progress(trained, templates, latest, log, experiments, now, may_test)
+    candidates += _from_progress(trained, templates, latest, log, experiments, now, may_test, units)
     steps += [
         f"Estimated your {LIFT_NAME[p.lift]} trend from {_count(len(p.points), 'session')}: "
         f"{p.verdict.replace('_', ' ')}."
         for p in trained
     ]
-    if log and not trained:
+    if log and all((today - p.points[-1].day).days > QUIET_DAYS for p in trained):
         other = _from_other_exercises(log, templates, today)
         candidates += other
         steps.append(
-            "Found no barbell squat, bench press or deadlift, so checked your most logged exercises instead: "
+            "Found no recent barbell squat, bench press or deadlift, so checked your most logged exercises instead: "
             + ("one has a readable trend." if other else "none has enough sessions for a trend yet.")
         )
     if log:
@@ -741,7 +793,10 @@ def brief(
     if (
         len(trained) == len(Lift)
         and not returning
-        and all((today - p.points[-1].day).days <= RECENT_DAYS for p in trained)
+        and all(
+            p.verdict is not TrendVerdict.not_enough_data and (today - p.points[-1].day).days <= RECENT_DAYS
+            for p in trained
+        )
     ):
         candidates.append(
             _candidate(
@@ -764,6 +819,10 @@ def brief(
                 action="open_meet",
             )
         )
+    if returning:
+        candidates = [c for c in candidates if c.signal in _FINE_WHILE_RETURNING]
+    elif spiking:
+        candidates = [c for c in candidates if c.signal not in _ADDS_WORK]
     if not candidates:
         candidates.append(_first_step(log, analyses))
 

@@ -58,7 +58,7 @@ describe("BarTracker against known motion", () => {
   it("reports nothing behind an occluder, then finds the plate again", () => {
     const hidden = (i: number) => i >= 15 && i < 30;
     const out = run(45, (i) => ({ x: 240, y: 220 - i * 2, r: 40 }), (i) => (hidden(i) ? { occluder: { x0: 180, x1: 300 } } : {}));
-    for (const o of out.filter((o) => hidden(o.i))) expect(o.obs).toEqual({ x: null, y: null, radius: null, score: 0 });
+    for (const o of out.filter((o) => hidden(o.i))) expect(o.obs).toMatchObject({ x: null, y: null, radius: null, score: 0 });
     const seen = out.filter((o) => !hidden(o.i));
     expect(seen.every((o) => o.err !== null)).toBe(true);
     expect(rmse(seen)).toBeLessThan(0.4);

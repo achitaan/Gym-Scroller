@@ -31,6 +31,13 @@ STILL_FRACTION = 0.06       # slower than 6 % of the leg's peak speed counts as 
 EDGE_NOISES = 8.0           # at the edge of the view the fit has samples on one side only and wiggles this much
 MIN_DEADLIFT_ROM_M = 0.35   # a lone pull shorter than this may be a miss, so its outcome stays uncertain
 LOCKOUT_HOLD_S = 0.5        # a pull held at the top this long was locked out
+BOUNCE_FRACTION = 0.25      # a second bounce out of the bottom stays below a quarter of the range
+BOUNCE_S = 1.0              # and is over within a second; a miss takes longer to stall and come back down
+DROP_BOUNCE_S = 0.5         # a dropped bar that rebounds 30 cm is half-way down again after 0.42 s of free flight
+RACK_WINDOW_S = 0.4         # walking the bar out or back shows as sideways travel over this time ...
+RACK_STEP_FRACTION = 0.05   # ... of at least this share of the vertical range ...
+RACK_SHIFT_FRACTION = 0.25  # ... adding up to this share; bar drift near lockout is smaller
+HELPED_SLOPE = 0.5          # after a stall: this much sideways travel per climb is a rerack, not a press
 
 
 @dataclass(frozen=True)
@@ -59,6 +66,7 @@ def segment(trajectory: Trajectory, lift: Lift, noise_px: float = 0.0) -> list[R
         return []
     y, v = height_and_velocity(trajectory)
     calibrated = trajectory.y_m is not None
+    x = np.asarray(trajectory.x_m if calibrated else trajectory.x_px)
     lost = np.zeros(t.size, bool)
     for a, b in long_gaps(t, np.asarray(trajectory.tracked)):
         lost[a:b + 1] = True
@@ -68,7 +76,8 @@ def segment(trajectory: Trajectory, lift: Lift, noise_px: float = 0.0) -> list[R
     if spread < min_rom:
         return []
     turn = max(MIN_TURN_M if calibrated else MIN_ROM_PX / 4, TURN_FRACTION * spread, TURN_NOISES * noise)
-    views = [(a, b) for a, b in runs(~lost) if b - a >= 3]
+    racking = np.zeros(t.size, bool) if lift == Lift.deadlift else rack_moves(t, x, y)
+    views = [(a, b) for a, b in runs(~lost & ~racking) if b - a >= 3]
     parts = [turning_points(y[a:b + 1], turn) + a for a, b in views]
 
     legs = np.concatenate([np.diff(y[p]) for p in parts] or [np.zeros(0)])
@@ -80,14 +89,50 @@ def segment(trajectory: Trajectory, lift: Lift, noise_px: float = 0.0) -> list[R
         return []
     usual = float(np.median(big))
     windows: list[RepWindow] = []
-    top = max((float(y[p].max()) for p in parts if p.size), default=0.0)
+    # The highest point from which the bar came down for a rep; on its way off the hooks it can be higher than that.
+    least = max(min_rom, MIN_ROM_FRACTION * usual)
+    top = max((float(y[i]) for p in parts for i, drop in zip(p[:-1], -np.diff(y[p]), strict=True) if drop >= least),
+              default=max((float(y[p].max()) for p in parts if p.size), default=0.0))
     for view, pivots in zip(views, parts, strict=True):
-        found = (_pulls(y, v, pivots, usual, noise) if lift == Lift.deadlift else
-                 _descend_and_press(y, v, pivots, usual, max(min_rom, MIN_ROM_FRACTION * usual), top))
+        found = (_pulls(t, y, v, pivots, usual, noise) if lift == Lift.deadlift else
+                 _descend_and_press(t, x, y, v, pivots, usual, least, top))
         windows += [_check_view(w, t, y, view) for w in found]
     if lift == Lift.deadlift and len(windows) == 1:
         windows = [_judge_lone_pull(windows[0], t, y, calibrated)]
     return sorted(windows, key=lambda w: w.concentric[0])
+
+
+def rack_moves(t: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """True while the bar travels level near the top of its range: a walkout, or the way to and from the hooks.
+
+    Without this the climb back into the rack is added to the last rep, which makes it look slow and off its line."""
+    out = np.zeros(t.size, bool)
+    half = max(round(RACK_WINDOW_S / 2 / float(t[1] - t[0])), 1)
+    if t.size <= 2 * half:
+        return out
+    spread = float(np.ptp(y))
+    across = np.abs(x[2 * half:] - x[:-2 * half])
+    up = np.ptp(np.lib.stride_tricks.sliding_window_view(y, 2 * half + 1), axis=1)
+    level = (across > 2 * up) & (across > RACK_STEP_FRACTION * spread)
+    for a, b in runs(level):
+        during = slice(a + half, b + half + 1)
+        if (np.ptp(x[a:b + 2 * half + 1]) >= RACK_SHIFT_FRACTION * spread
+                and y[during].min() >= y.max() - NEAR_TOP_FRACTION * spread):
+            out[during] = True
+    return out
+
+
+def starts_mid_rep(t: np.ndarray, y: np.ndarray, lift: Lift) -> bool:
+    """The clip opens with the bar already on its way up (or, in a deadlift, down): part of a rep was not filmed."""
+    if t.size < 3:
+        return False
+    pivots = turning_points(y, TURN_FRACTION * float(np.ptp(y)))
+    step = max(min(round(CUT_LOOK_S / float(t[1] - t[0])), t.size - 1), 1)
+    change = y[step:] - y[:-step]
+    if pivots.size < 2 or abs(change[0]) <= CUT_FRACTION * float(np.abs(change).max()):
+        return False
+    leg = float(y[pivots[1]] - y[pivots[0]])
+    return abs(leg) >= NEAR_TOP_FRACTION * float(np.ptp(y)) and (leg > 0 or lift == Lift.deadlift)
 
 
 def turning_points(y: np.ndarray, threshold: float) -> np.ndarray:
@@ -179,7 +224,18 @@ def _judge(y, pivots, end, reached, dips) -> tuple[RepOutcome, float, bool]:
     return RepOutcome.failed, 0.6 + 0.35 * margin, False
 
 
-def _descend_and_press(y, v, pivots, usual, min_rom, top) -> list[RepWindow]:
+def _after_bounces(t, y, pivots, k: int, descent: float) -> int:
+    """Skip small rebounds out of the bottom. Returns the position in ``pivots`` where the real rise starts."""
+    while k + 3 < pivots.size:
+        bounce, climb = y[pivots[k + 1]] - y[pivots[k]], y[pivots[k + 3]] - y[pivots[k + 2]]
+        quick = t[pivots[k + 2]] - t[pivots[k]] <= BOUNCE_S
+        if not (quick and bounce <= BOUNCE_FRACTION * descent and climb >= 2 * bounce):
+            break
+        k += 2
+    return k
+
+
+def _descend_and_press(t, x, y, v, pivots, usual, min_rom, top) -> list[RepWindow]:
     out: list[RepWindow] = []
     k = 0
     near_top = top - NEAR_TOP_FRACTION * usual
@@ -195,16 +251,22 @@ def _descend_and_press(y, v, pivots, usual, min_rom, top) -> list[RepWindow]:
         if descent < min_rom or y[a] < near_top:
             k += 1
             continue
-        end = _climb(y, pivots, k + 1, y[bottom] + COMPLETE_FRACTION * descent)
+        start = _after_bounces(t, y, pivots, k + 1, descent)
+        end = _climb(y, pivots, start, y[bottom] + COMPLETE_FRACTION * descent)
         reached = (y[pivots[end]] - y[bottom]) / descent
-        outcome, certainty, truncated = _judge(y, pivots, end, reached, (end - k - 2) // 2)
-        out.append(RepWindow(phase(y, v, a, bottom), phase(y, v, bottom, pivots[end]), outcome, certainty,
-                             _reach(pivots, k + 1, end), truncated))
+        dips = (end - start - 1) // 2
+        outcome, certainty, truncated = _judge(y, pivots, end, reached, dips)
+        if dips and outcome == RepOutcome.completed:
+            again, finish = pivots[end - 1], pivots[end]
+            if abs(x[finish] - x[again]) > HELPED_SLOPE * (y[finish] - y[again]):
+                outcome, certainty = RepOutcome.uncertain, 0.4       # stalled, then went to the rack
+        out.append(RepWindow(phase(y, v, a, bottom), phase(y, v, pivots[start], pivots[end]), outcome, certainty,
+                             _reach(pivots, start, end), truncated))
         k = end
     return out
 
 
-def _pulls(y, v, pivots, usual, noise) -> list[RepWindow]:
+def _pulls(t, y, v, pivots, usual, noise) -> list[RepWindow]:
     out: list[RepWindow] = []
     floor = float(y[pivots].min()) if pivots.size else 0.0
     k = 0
@@ -215,6 +277,11 @@ def _pulls(y, v, pivots, usual, noise) -> list[RepWindow]:
             continue
         end = _climb(y, pivots, k, y[a] + COMPLETE_FRACTION * usual)
         rise = y[pivots[end]] - y[a]
+        if k > 0 and end + 1 < pivots.size and rise <= RECOVERY_FRACTION * usual:
+            fall = y[pivots[end]:pivots[end + 1] + 1] <= y[a] + rise / 2
+            if t[pivots[end] + int(np.argmax(fall))] - t[a] <= DROP_BOUNCE_S:
+                k = end + 1                            # the plates rebounded after the bar was put down or dropped
+                continue
         if end + 1 >= pivots.size and rise < EDGE_NOISES * noise:
             break                                      # a wiggle at the end of the view, not the start of a pull
         outcome, certainty, truncated = _judge(y, pivots, end, rise / usual, (end - k - 1) // 2)
@@ -226,9 +293,9 @@ def _pulls(y, v, pivots, usual, noise) -> list[RepWindow]:
 
 
 def _judge_lone_pull(w: RepWindow, t, y, calibrated) -> RepWindow:
-    """With one pull there is no full rep to measure it against, so ask for a lockout hold or a plausible range."""
+    """With one pull there is no full rep to measure it against, so ask for a lockout hold and a plausible range."""
     held = t[w.eccentric[0] if w.eccentric else -1] - t[w.concentric[1]] >= LOCKOUT_HOLD_S
-    long_enough = calibrated and y[w.concentric[1]] - y[w.concentric[0]] >= MIN_DEADLIFT_ROM_M
-    if long_enough or (held and not calibrated):
-        return RepWindow(w.eccentric, w.concentric, RepOutcome.completed, 0.8 if held and long_enough else 0.6, w.reach)
-    return RepWindow(w.eccentric, w.concentric, RepOutcome.uncertain, 0.4, w.reach, w.truncated)
+    long_enough = not calibrated or y[w.concentric[1]] - y[w.concentric[0]] >= MIN_DEADLIFT_ROM_M
+    if held and long_enough and not w.truncated:
+        return replace(w, outcome=RepOutcome.completed, confidence=0.8 if calibrated else 0.6)
+    return replace(w, outcome=RepOutcome.uncertain, confidence=0.4)

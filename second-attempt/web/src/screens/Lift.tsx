@@ -1,7 +1,8 @@
+import { useState } from "react";
 import { api } from "@/api/client";
 import { useResource } from "@/api/resource";
 import type { LiftProgress, Lift, Workout } from "@/contracts";
-import { ButtonLink, Link, MeasureText, Notice, Page, useUnits } from "@/ui";
+import { Button, ButtonLink, Link, MeasureText, Notice, Page, useUnits } from "@/ui";
 import { type Miss, ProgressChart } from "@/ui/charts/ProgressChart";
 import { longDate, shortDate } from "@/ui/dates";
 import { Light } from "@/ui/Plates";
@@ -45,7 +46,10 @@ export function LiftScreen({ lift }: { lift: Lift }) {
   );
 }
 
+const FIRST_ROWS = 10;
+
 function Detail({ p }: { p: LiftProgress }) {
+  const [all, setAll] = useState(false);
   const { weight } = useUnits();
   const workouts = useResource("workouts:long", longLog);
   const analyses = useResource("analyses", api.analyses);
@@ -63,11 +67,11 @@ function Detail({ p }: { p: LiftProgress }) {
       <div className="lift-cols">
         <section aria-labelledby="sets-h">
           <h2 id="sets-h">Best set per session</h2>
-          <div className="table-scroll" tabIndex={0} role="region" aria-labelledby="sets-h">
+          <div className="stack">
             <table className="table">
               <thead><tr><th scope="col">Date</th><th scope="col">Set</th><th scope="col" className="r">Est. max</th></tr></thead>
               <tbody>
-                {[...p.points].reverse().map((q, i) => (
+                {[...p.points].reverse().slice(0, all ? undefined : FIRST_ROWS).map((q, i) => (
                   <tr key={`${q.workout_id}-${i}`}>
                     <td>{shortDate(q.day)}</td>
                     <td>{weight(q.weight_kg)} × {q.reps}{q.rpe != null && ` @ ${q.rpe}`}</td>
@@ -76,6 +80,7 @@ function Detail({ p }: { p: LiftProgress }) {
                 ))}
               </tbody>
             </table>
+            {p.points.length > FIRST_ROWS && <div><Button variant="secondary" size="sm" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${p.points.length} sessions`}</Button></div>}
           </div>
         </section>
         <div className="stack-lg">

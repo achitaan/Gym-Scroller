@@ -18,17 +18,17 @@ const face = smoothNoise(5, 0.13);
 const wall = smoothNoise(9, 11);
 
 export interface Plate { x: number; y: number; r: number; spin?: number }
-export interface Scene { w: number; h: number; plate: Plate | null; occluder?: { x0: number; x1: number }; noiseSeed?: number; gain?: number; plain?: boolean }
+export interface Scene { w: number; h: number; plate: Plate | null; occluder?: { x0: number; x1: number }; noiseSeed?: number; gain?: number; plain?: boolean; wallShift?: { x: number; y: number }; flat?: boolean }
 
 /** Analytic plate over a textured wall, 3x3 supersampled so sub-pixel motion is real. */
-export function render({ w, h, plate, occluder, noiseSeed = 1, gain = 1, plain = false }: Scene): Gray {
+export function render({ w, h, plate, occluder, noiseSeed = 1, gain = 1, plain = false, wallShift = { x: 0, y: 0 }, flat = false }: Scene): Gray {
   const data = new Float32Array(w * h), noise = rng(noiseSeed * 7919);
   const c = Math.cos(plate?.spin ?? 0), s = Math.sin(plate?.spin ?? 0);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     let sum = 0;
     for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
       const X = x + i / 3, Y = y + j / 3;
-      let v = 90 + 90 * wall(X, Y);
+      let v = flat ? 120 : 90 + 90 * wall(X - wallShift.x, Y - wallShift.y);
       if (plate) {
         const dx = (X - plate.x) / plate.r, dy = (Y - plate.y) / plate.r, d = Math.hypot(dx, dy);
         if (d < 1) {
@@ -78,4 +78,9 @@ export function renderBumper(w: number, h: number, b: Bumper): Gray {
     data[y * w + x] = Math.round(Math.min(255, sum / 9 + (noise() + noise() - 1) * 5));
   }
   return { w, h, data };
+}
+
+/** The same picture as `scene`, seen by a camera that has moved: everything shifts by (dx, dy). */
+export function shaken(scene: Scene, dx: number, dy: number): Gray {
+  return render({ ...scene, plate: scene.plate && { ...scene.plate, x: scene.plate.x + dx, y: scene.plate.y + dy }, wallShift: { x: dx, y: dy } });
 }

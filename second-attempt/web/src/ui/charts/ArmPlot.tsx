@@ -41,10 +41,18 @@ export function ArmPlot({ experiment: e }: { experiment: Experiment }) {
 
   if (obs.length === 0) return <p className="muted">No sessions counted yet. They appear here as you log them in Hevy.</p>;
 
+  const average = (xs: number[]) => `${formatNumber(mean(xs), digits)} ${unit}`;
+  const summary = [
+    `${e.metric_label}.`,
+    base.length ? `${base.length} baseline ${base.length === 1 ? "session" : "sessions"}, average ${average(base)}.` : "No baseline sessions.",
+    test.length ? `${test.length} test ${test.length === 1 ? "session" : "sessions"}, average ${average(test)}.` : "No test sessions yet.",
+    bar != null ? `The dashed line is at ${formatNumber(bar, digits)} ${unit}.` : "",
+    "The table below lists every session.",
+  ].filter(Boolean).join(" ");
   return (
     <figure className="chart" ref={ref}>
       <div className="plot">
-        <svg width={width} height={axisY + 40} role="img" aria-label={`${e.metric_label} by arm. ${base.length} baseline and ${test.length} test sessions. The table below lists every value.`} {...probe.props}>
+        <svg width={width} height={axisY + 40} role="img" aria-label={summary} {...probe.props}>
           {ticks(lo, hi, width > 600 ? 7 : 4).map((v) => (
             <g key={v}>
               <line x1={x(v)} x2={x(v)} y1={34} y2={axisY} stroke="var(--rule)" />

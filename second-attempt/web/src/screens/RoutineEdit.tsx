@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "@/api/client";
 import { invalidate, useAction, useResource } from "@/api/resource";
 import type { Experiment, RoutineProposal } from "@/contracts";
@@ -70,12 +70,15 @@ export function ProposalReview({ proposal, onDone, onRefresh }: { proposal: Rout
       throw e;
     }
   });
+  const heading = useRef<HTMLHeadingElement>(null);
+  const inSheet = !!onDone;
+  useEffect(() => { if (inSheet) heading.current?.focus(); }, [inSheet, proposal.id]); // the button that led here is gone
   const { blocks, unchanged } = diffRoutine(proposal.before, proposal.after, weight);
   return (
     <div className="proposal">
-      <h3>{proposal.routine_title}</h3>
+      <h3 ref={heading} tabIndex={-1}>{proposal.routine_title}</h3>
       <p className="muted small">{proposal.reason}</p>
-      <div className="diff" aria-label="Changes to the routine">
+      <div className="diff" role="group" aria-label="Changes to the routine">
         {blocks.length === 0 && <p className="muted">This edit leaves the routine as it is.</p>}
         {blocks.map((b, i) => (
           <div key={i}>
@@ -101,7 +104,7 @@ export function ProposalReview({ proposal, onDone, onRefresh }: { proposal: Rout
       ) : (
         <div className="decide">
           <Button busy={decide.busy} onClick={() => void decide.run("apply")}>{proposal.is_demo ? "Apply to demo routine" : "Apply to Hevy"}</Button>
-          <Button variant="secondary" disabled={decide.busy} onClick={() => void decide.run("reject")}>Keep as is</Button>
+          <Button variant="secondary" waiting={decide.busy} onClick={() => void decide.run("reject")}>Keep as is</Button>
         </div>
       )}
       {decide.error && <Notice tone="error" title="Nothing was written">{decide.error.message}</Notice>}

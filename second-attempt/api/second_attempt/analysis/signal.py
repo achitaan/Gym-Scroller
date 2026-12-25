@@ -9,6 +9,8 @@ HALF_WINDOW_S = 0.18        # half width of the local cubic; short enough to kee
 CLEAN_NOISE = 0.005         # noise as a share of the travel at which HALF_WINDOW_S is right (1 px in 200)
 MAX_WIDENING = 1.6          # beyond 0.29 s a sticking dip would be smoothed away
 MIN_WINDOW_SAMPLES = 6      # a cubic has 4 unknowns; fewer than 6 samples leaves nothing to average
+MIN_WINDOW_SHARE = 0.7      # of the window that samples have to cover before it stops widening
+SLOW_FRAME_S = 0.07         # phones drop to 15 fps in the dark; a longer step is a hole, not a slow frame
 MAX_BRIDGE_S = 0.35         # longer gaps can hide a whole sticking region, so they are never bridged
 OUTLIER_MAD = 6.0           # Hampel threshold; far beyond Gaussian noise, catches tracker jumps only
 OUTLIER_FLOOR_PX = 4.0      # never reject a sample that is within normal tracker wobble
@@ -68,13 +70,18 @@ def local_cubic(t: np.ndarray, y: np.ndarray, grid: np.ndarray, half_s: float = 
     A cubic is fitted by least squares around every grid time. The window widens where samples are missing, and
     the covariance of each fit says how much the noise is amplified there. ``y`` is (samples, channels).
     """
-    dt = float(np.median(np.diff(t)))
-    wanted = max(MIN_WINDOW_SAMPLES, int(0.7 * 2 * half_s / dt))
-    wanted = min(wanted, t.size)
+    # Time covered, not a number of samples: phones change their frame rate within one clip, and counting samples would
+    # stretch the window over the slow part until real speed changes are gone.
+    longest = max(SLOW_FRAME_S, 1.5 * float(np.median(np.diff(t))))
+    steps = np.minimum(np.diff(t), longest)
+    steps = np.concatenate([[steps[0]], steps, [steps[-1]]])
+    covered = np.concatenate([[0.0], np.cumsum((steps[:-1] + steps[1:]) / 2)])
+    wanted_time = min(MIN_WINDOW_SHARE * 2 * half_s, covered[-1])
+    wanted = min(MIN_WINDOW_SAMPLES, t.size)
     half = np.full(grid.size, half_s)
     for _ in range(12):
         lo, hi = np.searchsorted(t, grid - half), np.searchsorted(t, grid + half, side="right")
-        thin = hi - lo < wanted
+        thin = (hi - lo < wanted) | (covered[hi] - covered[lo] < wanted_time - 1e-9)
         if not thin.any():
             break
         half[thin] *= 1.25

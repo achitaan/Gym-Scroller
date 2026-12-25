@@ -202,7 +202,7 @@ def routine_put_body(raw: Raw, after: Routine, changes: list[RoutineChange]) -> 
                      for s, kept in zip(item.sets, origin.sets, strict=True)]}
         added = [{"content": note} for note in origin.notes]
         if old.get("pinned_notes") is not None:
-            body["pinned_notes"] = [{"content": n["content"]} for n in old["pinned_notes"]] + added
+            body["pinned_notes"] = [{"content": n["content"]} for n in old["pinned_notes"] if n.get("content")] + added
         elif added:
             body["pinned_notes"] = [{"content": n} for n in [old.get("notes")] if n] + added
         elif "notes" in old:

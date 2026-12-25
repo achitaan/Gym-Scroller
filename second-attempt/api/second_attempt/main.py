@@ -12,19 +12,21 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException
 from starlette.middleware.gzip import GZipMiddleware
 
 from .config import Settings, get_settings
 from .contracts import ApiError
-from .errors import AppError, HevyDisconnected
+from .errors import AppError, HevyDisconnected, HevyKeyLost
 from .hevy import HevyClient, HevyOAuth, HevySync, RateLimiter
 from .routes import api
-from .routes.deps import Services, clear_session_cookie
-from .security import BodyLimit, SecurityHeaders, Signer
+from .routes.analyses import delete_abandoned_uploads
+from .routes.deps import Services, admit_large_body, clear_session_cookie
+from .security import BodyLimit, ErrorBoundary, SecurityHeaders, Signer, TokenVault
 from .storage import SessionMaker, create_tables, make_engine, make_sessions, purge_expired
+from .storage.models import OAuthToken
 from .web import mount_web
 
 PURGE_EVERY_S = 900
@@ -50,6 +52,17 @@ async def _purge_forever(sessions: SessionMaker) -> None:
         await asyncio.sleep(PURGE_EVERY_S)
 
 
+async def _reseal_tokens(sessions: SessionMaker, vault: TokenVault) -> None:
+    """After a key was added in front: move every token to it, so the old key can be dropped at the next start."""
+    async with sessions() as db:
+        for row in await db.scalars(select(OAuthToken).with_for_update()):
+            try:
+                row.access_token, row.refresh_token = vault.reseal(row.access_token), vault.reseal(row.refresh_token)
+            except HevyKeyLost:
+                log.warning("A stored Hevy connection cannot be opened with any SA_TOKEN_KEY; its user must reconnect")
+        await db.commit()
+
+
 def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
     """`transport` replaces the network towards Hevy in tests."""
     settings = settings or get_settings()
@@ -67,6 +80,9 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         if settings.database_url.startswith("sqlite"):
             await create_tables(engine)
+        if len(settings.token_keys) > 1:
+            await _reseal_tokens(sessions, TokenVault(settings))
+        await asyncio.to_thread(delete_abandoned_uploads)
         purge = asyncio.create_task(_purge_forever(sessions))
         yield
         purge.cancel()
@@ -79,8 +95,9 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
     app = FastAPI(title="Second Attempt", lifespan=lifespan, docs_url=docs, redoc_url=None,
                   openapi_url=None if settings.is_production else "/api/openapi.json")
     app.state.services = Services(settings, sessions, Signer(settings), client, oauth, HevySync(client, sessions))
-    app.add_middleware(BodyLimit, max_upload_mb=settings.max_upload_mb)
+    app.add_middleware(BodyLimit, max_upload_mb=settings.max_upload_mb, admit=admit_large_body)
     app.add_middleware(GZipMiddleware, minimum_size=2000)
+    app.add_middleware(ErrorBoundary)
     app.add_middleware(SecurityHeaders, https=settings.secure_cookies)
 
     def answer(status: int, code: str, message: str) -> JSONResponse:
@@ -102,11 +119,6 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
         first = error.errors()[0]
         where = ".".join(str(part) for part in first["loc"] if part != "body")
         return answer(422, "invalid", f"{where}: {first['msg']}" if where else first["msg"])
-
-    @app.exception_handler(Exception)
-    async def on_crash(_: Request, error: Exception) -> JSONResponse:
-        log.error("Unhandled error", exc_info=error)
-        return answer(500, "internal", "Something went wrong on our side. Try again.")
 
     @app.get("/healthz", include_in_schema=False)
     @app.get("/api/healthz")

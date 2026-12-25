@@ -1,8 +1,9 @@
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, api } from "@/api/client";
+import { api } from "@/api/client";
 import { invalidate, useAction, useResource } from "@/api/resource";
-import type { Evidence, FailureHypothesis, Measure, Rep, SetAnalysis } from "@/contracts";
-import { Button, Chip, IconButton, MeasureText, navigate, Notice, Page, Segmented, Sheet, Skeleton, useToast, useUnits } from "@/ui";
+import type { Evidence, FailureHypothesis, Measure, QualityIssue, Rep, SetAnalysis } from "@/contracts";
+import { finding, subjectOf } from "@/share/card";
+import { Button, ButtonLink, Chip, Icon, IconButton, MeasureText, navigate, Notice, Page, Segmented, Sheet, Skeleton, useToast, useUnits } from "@/ui";
 import { BarPath, SpeedKey } from "@/viz/BarPath";
 import { repAt, repSpan, runs, stickingTime, topSpeed } from "@/viz/math";
 import { Playhead, usePlayhead } from "@/viz/playhead";
@@ -14,6 +15,7 @@ import { VideoStage } from "./VideoStage";
 import "./film.css";
 
 const Reconstruction = lazy(() => import("@/viz/Reconstruction"));
+const ShareSheet = lazy(() => import("@/share/ShareSheet").then((m) => ({ default: m.ShareSheet })));
 
 const LIFT_NAME = { squat: "Squat", bench: "Bench press", deadlift: "Deadlift" } as const;
 const BACK = { href: "/film", label: "Film another set" };
@@ -74,8 +76,8 @@ function Analysis({ analysis: a }: { analysis: SetAnalysis }) {
   const wide = useWide();
   const { trajectory: traj, reps, failure, comparison } = a;
 
-  /** The rep the finding is about: the one compared, else the missed one, else the last. */
-  const subject = reps.find((r) => r.index === comparison?.subject_rep) ?? reps.find((r) => r.outcome === "failed") ?? reps.at(-1) ?? null;
+  /** The rep the finding is about. */
+  const subject = subjectOf(a);
   const stall = useMemo(() => (subject ? stickingTime(traj, subject) : null), [traj, subject]);
 
   const head = useMemo(() => {
@@ -132,23 +134,22 @@ function Analysis({ analysis: a }: { analysis: SetAnalysis }) {
     else setLoop(false);
   };
 
-  const fix = useAction(async () => api.saveExperiment(await api.experimentFromAnalysis(a.id)));
-  const testFix = async () => {
-    const e = await fix.run();
-    if (!e) return;
-    invalidate("experiments");
-    navigate(`/tests/${e.id}`);
-  };
-  const FixButton = (
-    <Button onClick={testFix} busy={fix.busy}>Test a fix</Button>
-  );
-  const fixError = fix.error && <FixError error={fix.error} />;
+  const [lead, ...others] = reps.length ? failure.hypotheses : [];
+  const cause = lead && lead.pattern !== "inconclusive" ? lead : null;
+  const [sharing, setSharing] = useState(false);
 
   const top = topSpeed(traj, reps);
-  const [lead, ...others] = failure.hypotheses;
-  const [, headline = failure.summary, detail = ""] = /^(.+?[.!?])\s+(.+)$/s.exec(failure.summary) ?? [];
+  const { headline, rest } = finding(a);
+  // The cause and the comparison have their own places on this page.
+  const detail = rest.filter((t) => !(cause && t.toLowerCase().includes(cause.title.toLowerCase())) && !(comparison && t.includes("reference rep"))).join(" ");
   const limits = failure.limits.filter((l) => !a.issues.some((i) => i.message === l));
   const blocking = a.issues.filter((i) => i.severity === "blocking");
+  const warnings = a.issues.filter((i) => i.severity === "warn");
+  const notes = a.issues.filter((i) => i.severity === "info");
+  const seeRep = (n: number) => {
+    const r = reps.find((x) => x.index === n);
+    if (r) jump(stickingTime(traj, r) ?? r.concentric.start_s, n);
+  };
   const panes: { value: Pane; label: string }[] = [
     ...(clip ? [{ value: "video" as const, label: "Video" }] : []),
     ...(a.reconstruction ? [{ value: "body" as const, label: "3D" }] : []),
@@ -177,16 +178,24 @@ function Analysis({ analysis: a }: { analysis: SetAnalysis }) {
           <time dateTime={a.created_at}>{new Date(a.created_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</time>
           {a.is_demo && <Chip tone="strong">Synthetic demo data</Chip>}
         </p>
-        <h1>{headline}</h1>
-        {detail && <p className="find-detail">{detail}</p>}
-        <div className="row">
-          {lead && lead.pattern !== "inconclusive" && FixButton}
-          {stall != null && subject && (
-            <Button variant="secondary" onClick={() => jump(stall, subject.index)}>Show the moment</Button>
-          )}
-        </div>
-        {fixError}
-        {blocking.map((i) => <Notice key={i.code} tone="warn" title={i.message} />)}
+        {subject && <button type="button" className="btn btn-quiet btn-sm share-open" onClick={() => setSharing(true)}>Share</button>}
+        <h1>{reps.length ? headline : "No rep was found in this clip"}</h1>
+        {reps.length > 0 && detail && <p className="find-detail">{detail}</p>}
+        {(cause || stall != null) && (
+          <dl className="find-rows">
+            {stall != null && subject && (
+              <div>
+                <dt>{subject.outcome === "failed" ? "Bar stopped" : "Slowest point"}</dt>
+                <dd><span>Rep {subject.index}, {stall.toFixed(1)} s</span><Button size="sm" variant="secondary" aria-label="Show the moment" onClick={() => jump(stall, subject.index)}>Show</Button></dd>
+              </div>
+            )}
+            {cause && <div><dt>Likely cause</dt><dd>{cause.title}</dd></div>}
+            {cause && <Fix id={a.id} />}
+          </dl>
+        )}
+        {blocking.map((i) => <Notice key={i.code} tone="warn">{i.message}</Notice>)}
+        {warnings.length > 0 && <Warnings issues={warnings} />}
+        {reps.length === 0 && <div><ButtonLink href="/film">Film it again</ButtonLink></div>}
       </header>
 
       {traj.t.length > 1 && (
@@ -219,18 +228,13 @@ function Analysis({ analysis: a }: { analysis: SetAnalysis }) {
         <section className="find-section">
           <h2>{lead.pattern === "inconclusive" ? "What this clip can say" : "Why it most likely happened"}</h2>
           <div className="stack-lg">
-            <Hypothesis h={lead} lead onRef={(n) => { const r = reps.find((x) => x.index === n); if (r) jump(stickingTime(traj, r) ?? r.concentric.start_s, n); }} />
-            {lead.pattern !== "inconclusive" && (
-              <div className="stack">
-                <p className="muted">One set cannot prove a cause. A test in your own training can.</p>
-                <div>{FixButton}</div>
-              </div>
-            )}
+            <Hypothesis h={lead} lead onRef={seeRep} />
+            {cause && <p className="muted">One set cannot prove a cause. A test in your own training can.</p>}
             {others.length > 0 && (
               <details className="more">
                 <summary>{others.length} other {others.length === 1 ? "explanation" : "explanations"} considered</summary>
                 <div className="stack-lg">
-                  {others.map((h) => <Hypothesis key={h.pattern} h={h} onRef={(n) => { const r = reps.find((x) => x.index === n); if (r) jump(stickingTime(traj, r) ?? r.concentric.start_s, n); }} />)}
+                  {others.map((h) => <Hypothesis key={h.pattern} h={h} onRef={seeRep} />)}
                 </div>
               </details>
             )}
@@ -255,27 +259,76 @@ function Analysis({ analysis: a }: { analysis: SetAnalysis }) {
 
       {focus && <Facts analysis={a} rep={focus} />}
 
-      {(a.issues.length > 0 || limits.length > 0) && (
+      {(notes.length > 0 || limits.length > 0) && (
         <section className="find-section">
           <h2>What limits this reading</h2>
           <div className="stack">
-            {a.issues.filter((i) => i.severity !== "blocking").map((i) => <Notice key={i.code + i.message} tone={i.severity === "warn" ? "warn" : "info"}>{i.message}</Notice>)}
+            {notes.map((i) => <Notice key={i.code}>{i.message}</Notice>)}
             {limits.length > 0 && <ul className="plain-list">{limits.map((l) => <li key={l}>{l}</li>)}</ul>}
           </div>
         </section>
       )}
 
       <DeleteAnalysis id={a.id} />
+      {sharing && <Suspense fallback={null}><ShareSheet open analysis={a} clip={clip} onClose={() => setSharing(false)} /></Suspense>}
     </Page>
   );
 }
 
-function FixError({ error }: { error: ApiError }) {
-  return error.status === 422 ? (
-    <Notice tone="warn" title="There is not enough here to design a fair test">{error.message}</Notice>
-  ) : (
-    <Notice tone="error" title="The test was not created">{error.message}</Notice>
+/** The one change to test, designed by the server from this set. Nothing is stored until the lifter takes it. */
+function Fix({ id }: { id: string }) {
+  const draft = useResource(`fix:${id}`, () => api.experimentFromAnalysis(id));
+  const take = useAction(api.saveExperiment);
+  const start = async () => {
+    const e = await take.run(draft.data!);
+    if (!e) return;
+    invalidate("experiments");
+    navigate(`/tests/${e.id}`);
+  };
+  if (draft.error) {
+    const { status, message } = draft.error;
+    return <div><dt>Fix to test</dt><dd className={status === 422 ? "find-none" : undefined}>{status === 422 ? "This clip is not enough to build a test on yet." : <><span>{message}</span><Button size="sm" variant="secondary" onClick={draft.reload}>Try again</Button></>}</dd></div>;
+  }
+  return (
+    <div>
+      <dt>Fix to test</dt>
+      <dd>
+        <span>{draft.data ? draft.data.intervention.label : <Skeleton width="9em" />}</span>
+        <Button size="sm" disabled={!draft.data} busy={take.busy} onClick={start}>Test a fix</Button>
+        {take.error && <Notice tone="error" title="The test was not saved">{take.error.message}</Notice>}
+      </dd>
+    </div>
   );
+}
+
+const WARNING: Record<string, string> = {
+  noisy_track: "The track is jittery, so speeds are rough",
+  rep_hidden: "A rep may be missing",
+  low_coverage: "The plate was hidden for part of the clip",
+  scale_implausible: "The plate size looks wrong, so speeds are hidden",
+  no_scale: "No scale, so no speeds in m/s",
+  camera_motion: "The camera or your stance moved",
+  off_axis: "Camera angle",
+  short_clip: "The clip is very short",
+};
+
+/** What weakens the finding sits right under it: the gist always visible, how to fix it one tap away. */
+function Warnings({ issues }: { issues: QualityIssue[] }) {
+  return (
+    <details className="cautions">
+      <summary>
+        <Icon name="warn" />
+        <span>{[...new Set(issues.map((i) => WARNING[i.code] ?? i.message))].map((w) => <span key={w}>{w}</span>)}</span>
+        <Icon name="down" />
+      </summary>
+      <ul className="plain-list">{issues.map((i) => <li key={i.message}>{i.message}</li>)}</ul>
+    </details>
+  );
+}
+
+function Caveat({ measure }: { measure: Measure | null | undefined }) {
+  if (measure?.value == null || !measure.reason) return null;
+  return <span className="caveat"><Icon name="warn" width={15} height={15} />{measure.reason}</span>;
 }
 
 function RepButton({ rep, pressed, current, onClick }: { rep: Rep; pressed: boolean; current: boolean; onClick: () => void }) {
@@ -354,6 +407,7 @@ function EvidenceList({ title, items, onRef }: { title: string; items: Evidence[
               <span className="evidence-src">{SOURCE[e.source]}</span>
               <span>
                 {e.text}
+                <Caveat measure={e.value} />
                 {rep && <button type="button" className="link-btn" onClick={() => onRef(Number(rep))}>See rep {rep}</button>}
               </span>
               {e.value?.value != null && <MeasureText measure={e.value} note={false} className="evidence-val" />}
@@ -397,7 +451,7 @@ function FactList({ rows }: { rows: Row[] }) {
           <dt>{name}</dt>
           <dd>
             <MeasureText measure={m} note={false} />
-            {m.value != null && m.reason && <span className="measure-note">{m.reason}</span>}
+            <Caveat measure={m} />
           </dd>
         </div>
       ))}
@@ -412,7 +466,7 @@ function Facts({ analysis: a, rep: r }: { analysis: SetAnalysis; rep: Rep }) {
     ["Speed at the sticking point", r.sticking_velocity],
     ["Height of the sticking point", r.sticking_height],
     ["Range of motion", r.rom],
-    ["Largest sideways drift", r.path_deviation],
+    ["Largest horizontal drift", r.path_deviation],
     ["Time down", r.eccentric_duration],
     ["Pause", r.pause_duration],
     ["Time up", r.concentric_duration],

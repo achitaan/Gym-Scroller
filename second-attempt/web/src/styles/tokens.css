@@ -67,11 +67,11 @@
   --edge: max(var(--gutter), calc((100vw - var(--page)) / 2 + var(--gutter)));
   --radius: 4px;
   --tap: 44px;
-  --gutter: 20px;
-  --nav-h: 60px;
+  --gutter: max(20px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+  --nav-h: calc(40px + 1.25rem);
   --header-h: 56px;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
 }
-@media (min-width: 900px) { :root { --gutter: 40px; } }
+@media (min-width: 900px) { :root { --gutter: max(40px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)); } }

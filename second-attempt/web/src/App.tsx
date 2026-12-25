@@ -1,4 +1,4 @@
-import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { api, ApiError, UNAUTHORIZED_EVENT } from "@/api/client";
 import { forgetAll } from "@/api/resource";
 import type { Lift, Session } from "@/contracts";
@@ -14,7 +14,7 @@ import { Button, Chip, Icon, type IconName, Link, navigate, Notice, Page, Spinne
 import { ErrorBoundary } from "@/ui/ErrorBoundary";
 import { SessionContext } from "@/ui/session";
 import { setUnitSystem } from "@/ui/units";
-import { LIFTS } from "@/ui/words";
+import { LIFT_NAME, LIFTS } from "@/ui/words";
 
 const FilmScreen = lazy(() => import("@/screens/film").then((m) => ({ default: m.FilmScreen })));
 const AnalysisScreen = lazy(() => import("@/screens/film").then((m) => ({ default: m.AnalysisScreen })));
@@ -26,11 +26,16 @@ const NAV: { href: string; label: string; icon: IconName; owns: string[] }[] = [
   { href: "/platform", label: "Platform", icon: "platform", owns: ["/platform"] },
 ];
 
+/** A mangled link must lead to "nothing at this address", not to a blank page. */
+function decode(part: string): string {
+  try { return decodeURIComponent(part); } catch { return part; }
+}
+
 function route(path: string): { title: string; view: ReactNode } {
-  const [head = "", arg] = path.split("/").filter(Boolean).map(decodeURIComponent);
+  const [head = "", arg] = path.split("/").filter(Boolean).map(decode);
   if (!head) return { title: "Today", view: <TodayScreen /> };
   if (head === "film") return arg ? { title: "Filmed set", view: <AnalysisScreen id={arg} /> } : { title: "Film", view: <FilmScreen /> };
-  if (head === "lift" && LIFTS.includes(arg as Lift)) return { title: "Lift", view: <LiftScreen lift={arg as Lift} /> };
+  if (head === "lift" && LIFTS.includes(arg as Lift)) return { title: LIFT_NAME[arg as Lift], view: <LiftScreen lift={arg as Lift} /> };
   if (head === "tests") return arg ? { title: "Test", view: <ExperimentScreen id={arg} /> } : { title: "Tests", view: <TestsScreen /> };
   if (head === "platform") return { title: "Platform", view: <PlatformScreen /> };
   if (head === "account") return { title: "Account", view: <AccountScreen /> };
@@ -47,8 +52,6 @@ function Shell() {
   const [session, setRaw] = useState<Session | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [expired, setExpired] = useState(false);
-  const main = useRef<HTMLElement>(null);
-  const firstPath = useRef(path);
 
   const setSession = useCallback((s: Session) => {
     setUnitSystem(s.units ?? "metric");
@@ -82,9 +85,7 @@ function Shell() {
   const title = path === "/privacy" ? "Privacy" : path === "/terms" ? "Terms" : signedIn ? current.title : null;
   useEffect(() => {
     document.title = title ? `${title} · Second Attempt` : "Second Attempt";
-    if (firstPath.current !== path) main.current?.focus({ preventScroll: true });
-    firstPath.current = path;
-  }, [path, title]);
+  }, [title]);
 
   const context = useMemo(() => (session ? { session, setSession, refresh } : null), [session, setSession, refresh]);
 
@@ -116,7 +117,7 @@ function Shell() {
             {signedIn && <Link href="/account" className="icon-btn" aria-label="Account" title="Account" aria-current={path === "/account" ? "page" : undefined}><Icon name="account" /></Link>}
           </div>
         </header>
-        <main id="main" ref={main} tabIndex={-1}>
+        <main id="main" tabIndex={-1}>
           <ErrorBoundary key={path}><Suspense fallback={<div className="boot"><Spinner label="Loading" /></div>}>{body}</Suspense></ErrorBoundary>
         </main>
         <footer className="foot">

@@ -30,11 +30,12 @@ export function WelcomeScreen({ expired }: { expired: boolean }) {
         )}
         {expired && !authError && <Notice tone="warn" title="Your session ended">Connect again to continue. If you disconnected Second Attempt inside Hevy, your data here has been deleted.</Notice>}
         <h1>You missed the lift. Find out where, then fix one thing.</h1>
-        <p className="lede">Film a squat, bench or deadlift. Second Attempt tracks the bar on your phone, shows where it slowed, and turns that into one test in your Hevy routine.</p>
+        <p className="lede">Hevy knows what you lifted. It cannot see how the bar moved. Film a squat, bench or deadlift: Second Attempt finds where the bar slowed and turns that into one test in your Hevy routine.</p>
         <div className="welcome-actions">
           {session.hevy_configured && <Button onClick={() => setSheet(true)}>Connect Hevy</Button>}
           <Button variant={session.hevy_configured ? "secondary" : "primary"} busy={demo.busy} onClick={() => void demo.run()}>Try with a synthetic lifter</Button>
         </div>
+        {session.hevy_configured && <p className="quiet">The synthetic lifter needs no account. Before you connect yours, you see exactly what is read.</p>}
         {!session.hevy_configured && (
           <p className="quiet">This server has no Hevy client credentials yet, so accounts cannot be connected here. The synthetic lifter works fully. The person running the server adds credentials as described in the deployment guide.</p>
         )}
@@ -45,7 +46,7 @@ export function WelcomeScreen({ expired }: { expired: boolean }) {
         <li><strong>Film</strong> the set. The video stays on your phone.</li>
         <li><strong>Find</strong> the height where the bar lost speed.</li>
         <li><strong>Test</strong> one change for a few sessions.</li>
-        <li><strong>Read</strong> the result against a bar set in advance.</li>
+        <li><strong>Read</strong> the result against a pass mark set in advance.</li>
         <li><strong>Plan</strong> nine attempts from your own numbers.</li>
       </ol>
       <ConnectSheet open={sheet} onClose={() => setSheet(false)} />
@@ -60,7 +61,7 @@ function ConnectSheet({ open, onClose }: { open: boolean; onClose: () => void })
     <Sheet open={open} onClose={onClose} title="Before you connect">
       <div className="stack">
         <dl className="consent">
-          <div><dt>What is read</dt><dd>Your workouts, exercises and routines. They are used to estimate your strength, find sets like the one you filmed, and check your tests.</dd></div>
+          <div><dt>What is read</dt><dd>Your workouts, exercises and routines, to follow your strength and check your tests. Also your username, picture and weight unit.</dd></div>
           <div><dt>What is written</dt><dd>Nothing on its own. A routine changes only after you see the exact edit and press Apply.</dd></div>
           <div><dt>Who else sees it</dt><dd>No AI provider and no other lifter. Your data is never used to train a model.</dd></div>
           <div><dt>How to undo it</dt><dd>Disconnect in Account. That deletes everything Second Attempt holds about you.</dd></div>

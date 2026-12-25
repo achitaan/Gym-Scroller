@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "@/api/client";
 import { invalidate, useAction, useResource } from "@/api/resource";
 import type { Experiment, ExperimentVerdict, RoutineProposal } from "@/contracts";
@@ -85,8 +85,9 @@ function Tally({ done, of }: { done: number; of: number }) {
 
 export function ExperimentScreen({ id }: { id: string }) {
   const tests = useResource("experiments", api.experiments);
+  const found = tests.data?.some((e) => e.id === id);
   return (
-    <Page>
+    <Page title={found ? undefined : "Test"} back={{ href: "/tests", label: "Tests" }}>
       <Loaded from={tests} label="This test" rows={6}>
         {(xs) => {
           const e = xs.find((x) => x.id === id);
@@ -102,11 +103,13 @@ function Detail({ e }: { e: Experiment }) {
   const toast = useToast();
   const { system } = useUnits();
   const [putting, setPutting] = useState(false);
-  const [leaving, setLeaving] = useState(false);
+  const [leaving, setLeaving] = useState<"no" | "asking" | "kept">("no");
+  const status = useRef<HTMLParagraphElement>(null);
   const act = useAction(async (kind: "start" | "abandon" | "conclude") => {
     const call = { start: api.startExperiment, abandon: api.abandonExperiment, conclude: api.concludeExperiment }[kind];
     await call(e.id);
     invalidate("experiments", "coach");
+    status.current?.focus(); // the button just pressed goes away
     if (kind === "start") toast("Test started. Sessions you log from now on count towards it.");
     if (kind === "abandon") toast("Test abandoned. Its observations are kept.");
   });
@@ -119,7 +122,7 @@ function Detail({ e }: { e: Experiment }) {
     <article className="test">
       <Link href="/tests" className="crumb"><Icon name="back" width={16} height={16} />Tests</Link>
       <header>
-        <p className="quiet">{LIFT_NAME[e.lift]}. {STATUS[e.status]}{e.started_on ? `, started ${longDate(e.started_on)}` : ""}.</p>
+        <p className="quiet" ref={status} tabIndex={-1}>{LIFT_NAME[e.lift]}. {STATUS[e.status]}{e.started_on ? `, started ${longDate(e.started_on)}` : ""}.</p>
         <h1 className="hero">{e.question}</h1>
       </header>
 
@@ -172,9 +175,9 @@ function Detail({ e }: { e: Experiment }) {
             {e.status === "ready_to_read" && <Button block busy={act.busy} onClick={() => void act.run("conclude")}>Read the result</Button>}
             {hasEdits && (e.status === "proposed" || active) && <Button block variant="secondary" onClick={() => setPutting(true)}>Put it in my routine</Button>}
             {e.status === "running" && <Button block variant="quiet" busy={act.busy} onClick={() => void act.run("conclude")}>Read early</Button>}
-            {(active || e.status === "proposed") && (leaving
-              ? <div className="row"><Button size="sm" variant="danger" busy={act.busy} onClick={() => void act.run("abandon")}>Yes, abandon it</Button><Button size="sm" variant="quiet" onClick={() => setLeaving(false)}>Keep it</Button></div>
-              : <Button block variant="quiet" onClick={() => setLeaving(true)}>Abandon</Button>)}
+            {(active || e.status === "proposed") && (leaving === "asking"
+              ? <div className="row"><Button size="sm" variant="danger" busy={act.busy} onClick={() => void act.run("abandon")}>Yes, abandon it</Button><Button size="sm" variant="quiet" autoFocus onClick={() => setLeaving("kept")}>Keep it</Button></div>
+              : <Button block variant="quiet" autoFocus={leaving === "kept"} onClick={() => setLeaving("asking")}>Abandon</Button>)}
           </div>
           {e.status === "running" && <p className="quiet">Reading early makes a wrong answer more likely. The result will say how few sessions it rests on.</p>}
           {act.error && <Notice tone="error">{act.error.message}</Notice>}

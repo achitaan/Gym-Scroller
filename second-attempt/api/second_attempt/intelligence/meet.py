@@ -17,6 +17,7 @@ PLATFORM_SIGMA = 0.02        # how unsure that discount is
 DAY_SIGMA = 0.02             # typical day-to-day strength swing before your own log says otherwise
 DAY_PRIOR_SESSIONS = 6       # weight of that typical value against your own scatter
 ATTEMPT_SIGMA = 0.01         # one attempt to the next on the same day: setup, bar path, nerves
+MIN_INCREMENT_KG = 0.25     # the smallest discs made; finer steps only make the search slow
 BAR_KG = 20.0
 
 # Lowest acceptable chance of making each planned attempt.
@@ -106,10 +107,11 @@ def _choose(belief: _Belief, fixed: list[float], count: int, floors: tuple[float
         return fixed[:count]
     spread = math.sqrt(float(belief.weights @ (belief.grid - belief.weights @ belief.grid) ** 2) + belief.attempt_sd**2)
     centre = float(belief.weights @ belief.grid)
-    step = increment * max(1, math.ceil(5.5 * spread / increment / 45))
-    low = max(minimum, math.floor((centre - 3.5 * spread) / step) * step, BAR_KG)
-    high = max(low, centre + 2 * spread)
-    grid = low + step * np.arange(int((high - low) / step) + 1)
+    stride = max(1, math.ceil(5.5 * spread / increment / 45))
+    # Whole numbers of increments: a typed attempt can sit between two of them, the ones planned after it must not.
+    low = math.ceil(max(minimum, centre - 3.5 * spread, BAR_KG) / increment - 1e-9)
+    high = max(low, math.floor((centre + 2 * spread) / increment))
+    grid = increment * np.arange(low, high + 1, stride)
     makes = belief.make(grid)
     chance = makes @ belief.weights
     floor_at = floors[-count:]
@@ -121,7 +123,7 @@ def _choose(belief: _Belief, fixed: list[float], count: int, floors: tuple[float
     allowed = np.all(np.diff(weights, axis=1) >= 0, axis=1)
     allowed &= np.all(np.stack([ok_axes[i][index[:, i]] for i in range(count)], -1), axis=1)
     if not allowed.any():  # floors cannot be met above the weight already on record: repeat it
-        last = fixed[-1] if fixed else low
+        last = fixed[-1] if fixed else float(grid[0])
         return fixed + [last] * (count - len(fixed))
     index, weights = index[allowed], weights[allowed]
     best, nothing = _outcome([p_axes[i][index[:, i]] for i in range(count)], [weights[:, i] for i in range(count)],
@@ -179,8 +181,8 @@ def _made_belief(strength: Strength, opener_kg: float) -> _Belief:
 
 def plan(req: MeetRequest, progress: dict[Lift, LiftProgress], seed: int = 7) -> MeetPlan:
     """Choose attempts and simulate the day. Lifts without data are reported as missing, never guessed."""
-    if not math.isfinite(req.increment_kg) or req.increment_kg <= 0:
-        raise ValueError("The plate increment must be above zero.")
+    if not math.isfinite(req.increment_kg) or req.increment_kg < MIN_INCREMENT_KG:
+        raise ValueError(f"The plate increment must be at least {MIN_INCREMENT_KG} kg.")
     lifts = list(dict.fromkeys(req.lifts))
     known: dict[Lift, Strength] = {}
     for lift in lifts:
@@ -198,6 +200,10 @@ def plan(req: MeetRequest, progress: dict[Lift, LiftProgress], seed: int = 7) ->
         misses = req.missed_openers.get(lift, 0)
         if not 0 <= misses <= 3:
             raise ValueError(f"Missed openers for {lift} must be between 0 and 3.")
+        recent = progress[lift].points[-8:]
+        if recent and all(p.rpe is None for p in recent):
+            notes.append(f"Your recent {lift} sets have no RPE, so the max behind these attempts is a cautious guess. "
+                         "Your real chances are probably higher.")
         others = sum(s.mean for other, s in known.items() if other is not lift)
         belief = _Belief.of(strength)
         if misses:
@@ -239,7 +245,7 @@ def _histogram(totals: np.ndarray, bombed: np.ndarray, bins: int = 30) -> list[t
     bars = [(0.0, float(bombed.mean()))] if bombed.any() else []
     good = totals[~bombed]
     if good.size:
-        counts, edges = np.histogram(good, bins=bins if np.ptp(good) > 0 else 1)
+        counts, edges = np.histogram(good, bins=bins if np.ptp(good) > 1e-6 else 1)
         centres = (edges[:-1] + edges[1:]) / 2
         bars += [(float(x), float(c / totals.size)) for x, c in zip(centres, counts, strict=True) if c]
     return bars

@@ -1,5 +1,5 @@
 import {
-  type ButtonHTMLAttributes, createContext, type ReactNode, useCallback, useContext, useEffect, useId, useMemo, useRef, useState,
+  type ButtonHTMLAttributes, createContext, type ReactNode, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
 } from "react";
 import type { Basis, Measure } from "@/contracts";
 import { Icon, type IconName } from "./icons";
@@ -17,11 +17,16 @@ interface ButtonLook { variant?: Variant; size?: "sm" | "md"; block?: boolean }
 const look = ({ variant = "primary", size = "md", block }: ButtonLook, extra?: string) =>
   cx("btn", `btn-${variant}`, size === "sm" && "btn-sm", block && "btn-block", extra);
 
+/** While busy or waiting the button ignores presses but keeps keyboard focus, which `disabled` would drop. */
 export function Button({
-  variant, size, block, busy, className, children, disabled, type = "button", ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & ButtonLook & { busy?: boolean }) {
+  variant, size, block, busy, waiting, className, children, onClick, type = "button", ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & ButtonLook & { busy?: boolean; waiting?: boolean }) {
+  const inert = busy || waiting;
   return (
-    <button type={type} className={look({ variant, size, block }, className)} disabled={disabled || busy} aria-busy={busy || undefined} {...rest}>
+    <button
+      type={type} className={look({ variant, size, block }, className)} aria-disabled={inert || undefined} aria-busy={busy || undefined}
+      onClick={(e) => (inert ? e.preventDefault() : onClick?.(e))} {...rest}
+    >
       {busy && <Spinner />}
       {children}
     </button>
@@ -50,6 +55,10 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
     if (open && !d.open) d.showModal();
     if (!open && d.open) d.close();
   }, [open]);
+  useLayoutEffect(() => {
+    const d = ref.current;
+    return () => d?.close(); // a sheet removed while open still has to hand focus back to what opened it
+  }, []);
   return (
     <dialog ref={ref} className="sheet" aria-labelledby={titleId} onClose={onClose} onClick={(e) => e.target === ref.current && onClose()}>
       {open && (

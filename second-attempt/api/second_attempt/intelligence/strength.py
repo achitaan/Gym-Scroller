@@ -15,7 +15,8 @@ MIN_RPE = 6.0            # below this, lifters cannot judge reps in reserve usef
 SIGMA_SINGLE = 0.01      # relative: day-of-test repeatability of a true single
 SIGMA_PER_REP = 0.006    # relative, per effective rep above one: individual rep endurance differs
 SIGMA_RPE = 0.02         # relative: about two thirds of a rep of error in the RPE rating
-SIGMA_NO_RPE = 0.04      # relative: reps left in the tank are simply unknown
+SIGMA_NO_RPE = 0.05      # relative: reps left in the tank are simply unknown, give or take one and a half
+ASSUMED_RPE = 9.0        # stand-in for a lifter who never logs it; reading every set as all-out is 6% too low
 
 METHOD = "Mean of the Epley and Brzycki formulas, using reps in reserve from RPE when you logged it."
 
@@ -57,9 +58,17 @@ def e1rm(weight_kg: float | None, reps: int | None, rpe: float | None = None, *,
                    basis=Basis.estimated, reason=METHOD + note)
 
 
-def set_e1rm(logged: LoggedSet) -> Measure:
+def set_e1rm(logged: LoggedSet, assumed_rpe: float | None = None) -> Measure:
+    """``assumed_rpe`` stands in for a missing RPE. The estimate stays as uncertain as any set without one."""
     if logged.type in (SetType.warmup, SetType.dropset):
         return Measure.missing("kg", "Warm-up and drop sets are not used.")
+    if logged.rpe is None and assumed_rpe is not None and logged.type is SetType.normal:
+        assumed = e1rm(logged.weight_kg, logged.reps, assumed_rpe)
+        if assumed.value is not None:
+            sigma = assumed.value * math.hypot(assumed.sigma / assumed.value, SIGMA_NO_RPE)
+            return assumed.model_copy(update={
+                "sigma": sigma, "confidence": confidence_from(sigma / assumed.value),
+                "reason": f"{METHOD} No RPE was logged, so RPE {assumed_rpe:g} was assumed."})
     return e1rm(logged.weight_kg, logged.reps, logged.rpe, to_failure=logged.type is SetType.failure)
 
 

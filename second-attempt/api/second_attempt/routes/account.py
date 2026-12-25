@@ -15,7 +15,15 @@ from .. import demo
 from ..contracts import Session, SyncResult, UnitSystem
 from ..errors import AppError
 from ..hevy import GrantRejected
-from ..security import DEMO_LIFETIME, SESSION_LIFETIME, STATE_COOKIE, STATE_LIFETIME_S
+from ..security import (
+    DEMO_LIFETIME,
+    SESSION_LIFETIME,
+    STATE_COOKIE,
+    STATE_LIFETIME_S,
+    client_address,
+    cookie_name,
+    from_own_site,
+)
 from ..storage import Repo, purge_expired, purge_user
 from ..storage.models import BodyWeightRow, BrowserSession, User
 from .deps import (
@@ -32,7 +40,6 @@ from .deps import (
 
 router = APIRouter()
 log = logging.getLogger(__name__)
-STATE_PATH = "/api/auth/hevy"
 
 
 class MePatch(BaseModel):
@@ -61,28 +68,33 @@ async def get_session(svc: Svc, ctx: OptionalCtx) -> Session:
 
 
 @router.get("/auth/hevy/start")
-async def start(svc: Svc, measurements: bool = False) -> RedirectResponse:
+async def start(request: Request, svc: Svc, measurements: bool = False) -> RedirectResponse:
+    if not from_own_site(request.headers, svc.settings):    # a foreign link must not tick the consent box
+        return RedirectResponse("/", 302)
     if not svc.settings.hevy_configured:
         return RedirectResponse("/?auth_error=not_configured", 302)
     state, cookie = svc.signer.new_state(measurements)
     response = RedirectResponse(svc.oauth.authorize_url(state), 302)
-    response.set_cookie(STATE_COOKIE, cookie, max_age=STATE_LIFETIME_S, httponly=True,
-                        secure=svc.settings.secure_cookies, samesite="lax", path=STATE_PATH)
+    secure = svc.settings.secure_cookies
+    response.set_cookie(cookie_name(STATE_COOKIE, secure), cookie, max_age=STATE_LIFETIME_S, httponly=True,
+                        secure=secure, samesite="lax", path="/")
     return response
 
 
 @router.get("/auth/hevy/callback")
 async def callback(request: Request, svc: Svc, db: Db, ctx: OptionalCtx, code: str | None = None,
                    state: str | None = None, error: str | None = None) -> RedirectResponse:
+    secure = svc.settings.secure_cookies
+    state_cookie = cookie_name(STATE_COOKIE, secure)
+
     def finish(target: str) -> RedirectResponse:
         response = RedirectResponse(target, 302)
-        response.delete_cookie(STATE_COOKIE, path=STATE_PATH, httponly=True, secure=svc.settings.secure_cookies,
-                               samesite="lax")
+        response.delete_cookie(state_cookie, path="/", httponly=True, secure=secure, samesite="lax")
         return response
 
     if error:       # nothing is granted on this path, so it does not depend on the state
         return finish(f"/?auth_error={'access_denied' if error == 'access_denied' else 'hevy_error'}")
-    consent = svc.signer.check_state(state, request.cookies.get(STATE_COOKIE))
+    consent = svc.signer.check_state(state, request.cookies.get(state_cookie))
     if consent is None:
         return finish("/?auth_error=state_mismatch")
     if not code:
@@ -119,11 +131,11 @@ async def callback(request: Request, svc: Svc, db: Db, ctx: OptionalCtx, code: s
 
 @router.post("/auth/demo")
 async def start_demo(request: Request, response: Response, svc: Svc, db: Db, ctx: OptionalCtx) -> Session:
-    if request.headers.get("sec-fetch-site") == "cross-site":
+    if not from_own_site(request.headers, svc.settings):
         raise AppError(403, "cross_site", "Open the demo from this site.")
     if ctx and ctx.user.is_demo:
         return await session_view(svc, ctx)
-    if not svc.demo_quota.allow(request.client.host if request.client else "unknown"):
+    if not svc.demo_quota.allow(client_address(request, svc.settings.trusted_proxies)):
         raise AppError(429, "too_many_demos", "Too many demos were started from this network. Try again in an hour.")
     now = datetime.now(UTC)
     await purge_expired(db, now)

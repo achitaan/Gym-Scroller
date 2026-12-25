@@ -31,6 +31,14 @@ export function ProgressChart({ progress, misses }: { progress: LiftProgress; mi
   const shown = points.filter((p) => p.e1rm.value != null);
   const probe = useProbe(shown.map((p) => x(time(p.day))));
   const sel = probe.at == null ? null : shown[probe.at]!;
+  const first = shown[0], latest = shown.at(-1);
+  const summary = [
+    `Estimated one-rep max in ${weightUnit}.`,
+    first && latest && first !== latest ? `From ${weight(first.e1rm.value)} on ${shortDate(first.day)} to ${weight(latest.e1rm.value)} on ${shortDate(latest.day)}.` : "",
+    `${progress.verdict_reason.replace(/\.$/, "")}.`,
+    misses.length ? `${misses.length} failed ${misses.length === 1 ? "set" : "sets"}, the last at ${weight(misses[0]!.weightKg)}.` : "",
+    "Arrow keys step through the sessions. The table below lists them.",
+  ].filter(Boolean).join(" ");
   const steps = width > 700 ? 5 : 2;
   const xTicks = Array.from({ length: d1 > d0 ? steps + 1 : 1 }, (_, i) => d0 + ((d1 - d0) * i) / steps);
 
@@ -43,7 +51,7 @@ export function ProgressChart({ progress, misses }: { progress: LiftProgress; mi
         {(progress.change_points?.length ?? 0) > 0 && <span><svg width="10" height="14" aria-hidden="true"><path d="M5 0v14" stroke="var(--ink-3)" strokeDasharray="3 3" /></svg>Level shifted</span>}
       </figcaption>
       <div className="plot">
-        <svg width={width} height={height} role="img" aria-label={`Estimated one-rep max over time in ${weightUnit}. ${progress.verdict_reason}. Use the arrow keys to step through sessions; the table below lists every value.`} {...probe.props}>
+        <svg width={width} height={height} role="img" aria-label={summary} {...probe.props}>
           {ticks(lo - margin, hi + margin, 4).map((v) => (
             <g key={v}>
               <line x1={pad.l} x2={width - pad.r} y1={y(v)} y2={y(v)} stroke="var(--rule)" />

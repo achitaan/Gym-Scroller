@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -11,7 +11,7 @@ from second_attempt.config import Settings
 from second_attempt.main import create_app
 from second_attempt.storage.models import USER_TABLES, User
 
-from .fake_hevy import CLIENT_ID, CLIENT_SECRET, FakeHevy
+from ..fake_hevy import CLIENT_ID, CLIENT_SECRET, FakeHevy
 
 
 class Browser(httpx.AsyncClient):
@@ -19,9 +19,8 @@ class Browser(httpx.AsyncClient):
 
     async def connect(self, hevy: FakeHevy, user: str, measurements: int = 0) -> None:
         started = await self.get("/api/auth/hevy/start", params={"measurements": measurements})
-        state = parse_qs(urlsplit(started.headers["location"]).query)["state"][0]
-        hevy.codes[f"code-{user}"] = user
-        done = await self.get("/api/auth/hevy/callback", params={"code": f"code-{user}", "state": state})
+        back = urlsplit(hevy.authorize(started.headers["location"], user))
+        done = await self.get(f"{back.path}?{back.query}")
         assert done.headers["location"] == "/?connected=1"
         self.headers["X-CSRF-Token"] = (await self.get("/api/session")).json()["csrf_token"]
 
@@ -60,6 +59,7 @@ async def running(settings: Settings):
         yield harness
         for browser in harness.browsers:
             await browser.aclose()
+    assert hevy.drift == []         # nothing we sent or were answered differs from openapi.json
 
 
 def make_settings(tmp_path, **changes) -> Settings:

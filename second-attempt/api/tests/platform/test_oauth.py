@@ -9,8 +9,8 @@ from sqlalchemy import select, update
 from second_attempt.errors import AppError, HevyDisconnected
 from second_attempt.storage.models import OAuthToken, User
 
+from ..fake_hevy import data
 from .conftest import make_settings, running
-from .fake_hevy import raw_routine, raw_workout
 
 
 async def user_id(harness) -> str:
@@ -25,7 +25,7 @@ async def expire(harness) -> None:
 
 
 async def test_connect(harness):
-    harness.hevy.weight_unit = "lbs"
+    harness.hevy.weight_unit["u1"] = "lbs"
     browser = harness.browser()
     started = await browser.get("/api/auth/hevy/start?measurements=1")
     target = urlsplit(started.headers["location"])
@@ -100,16 +100,20 @@ async def test_concurrent_refresh_uses_each_refresh_token_once(harness):
 async def test_rejected_access_token_is_refreshed_and_the_call_repeated(harness):
     browser = harness.browser()
     await browser.connect(harness.hevy, "u1")
-    harness.hevy.access.clear()
-    harness.hevy.workouts["u1"] = [raw_workout("w1")]
+    harness.hevy.expire_access_tokens()
+    harness.hevy.workouts["u1"] = [data.simple_workout("w1")]
     assert (await browser.post("/api/sync")).json()["workouts"] == 1
     assert harness.hevy.issued == 2
 
 
-async def test_revoked_in_hevy_purges_everything(harness):
+# The documentation does not say how a rejected refresh looks, so the common shapes must all count.
+@pytest.mark.parametrize("rejection", [
+    (401, {"error": "invalid_grant"}), (400, {"error": "invalid_grant"}), (401, None)])
+async def test_revoked_in_hevy_purges_everything(harness, rejection):
+    harness.hevy.rejection = rejection
     browser = harness.browser()
     await browser.connect(harness.hevy, "u1", measurements=1)
-    harness.hevy.workouts["u1"], harness.hevy.routines["u1"] = [raw_workout("w1")], [raw_routine()]
+    harness.hevy.workouts["u1"], harness.hevy.routines["u1"] = [data.simple_workout("w1")], [data.routine()]
     await browser.post("/api/sync")
     harness.hevy.revoke("u1")
     response = await browser.post("/api/sync")
@@ -134,7 +138,7 @@ async def test_our_problems_and_outages_never_purge(harness, how):
 
 
 async def test_reconnecting_without_measurements_deletes_body_weights(harness):
-    harness.hevy.weights["u1"] = [{"date": "2026-11-01", "weight_kg": 90.5, "fat_percent": 15, "waist": 80}]
+    harness.hevy.weights["u1"] = [data.body_measurement("2026-11-01", 90.5)]
     browser = harness.browser()
     await browser.connect(harness.hevy, "u1", measurements=1)
     assert (await browser.post("/api/sync")).json()["body_weights"] == 1

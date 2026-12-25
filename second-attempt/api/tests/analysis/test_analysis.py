@@ -496,8 +496,8 @@ def test_degenerate_clips_do_not_crash(count):
 def test_result_survives_json_and_a_minute_of_video_takes_under_a_second():
     tracked, _ = simulate_set("squat", 12)
     tracked.frames = tracked.frames[:1800]
-    start = time.perf_counter()
+    start = time.process_time()          # CPU time, so a busy machine cannot fail or a fast one hide a slowdown
     result = analyse(tracked)
-    assert time.perf_counter() - start < 1.0
+    assert time.process_time() - start < 1.0
     assert len(result.reconstruction.frames) <= 600
     assert SetAnalysis.model_validate_json(result.model_dump_json()) == result

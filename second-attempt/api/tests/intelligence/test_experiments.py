@@ -11,6 +11,7 @@ from second_attempt.contracts import (
     LoggedExercise,
     LoggedSet,
     TrendVerdict,
+    UnitSystem,
 )
 from second_attempt.intelligence.experiments import conclude, design, observe
 from second_attempt.intelligence.progress import lift_progress
@@ -151,3 +152,38 @@ def test_conclude_with_nothing():
     result = conclude(exp.model_copy(update={"observations": []}))
     assert result.verdict is ExperimentVerdict.inconclusive
     assert result.effect.value is None and result.probability_better is None
+
+
+def test_a_long_break_during_the_test_gives_no_verdict():
+    """Strength drops during a layoff, whatever the change did."""
+    log = simulate(lambda d: 180, twice_weekly(8))
+    exp = design_from(log).model_copy(update={"changes": [], "status": ExperimentStatus.running,
+                                              "started_on": log[-1].start_time.date()})
+    later = simulate(lambda d: 185, [59, 62, 66, 95, 98, 101])
+    result = conclude(observe(exp, log + later, [], TEMPLATES))
+    assert result.verdict is ExperimentVerdict.inconclusive and result.effect.value is None
+    assert "29 days between two sessions" in result.explanation
+
+
+def test_sessions_that_resemble_their_neighbours_rarely_fake_an_effect():
+    """True effect zero, but good and bad spells last several sessions (lag-1 correlation 0.6)."""
+    supported, days = 0, twice_weekly(12)
+    for seed in range(150):
+        rng, swing, true = np.random.default_rng([seed, 9]), 0.0, []
+        for _ in days:
+            swing = 0.6 * swing + 0.8 * rng.normal(0, 0.02)
+            true.append(180 * (1 + swing))
+        log = [workout(START + timedelta(days=d), [single(v)]) for d, v in zip(days, true, strict=True)]
+        exp = design_from(log[:16]).model_copy(update={
+            "changes": [], "status": ExperimentStatus.running, "started_on": log[15].start_time.date()})
+        supported += conclude(observe(exp, log, [], TEMPLATES)).verdict is ExperimentVerdict.supported
+    assert supported / 150 <= 0.12
+
+
+def test_pound_lifters_get_a_weight_they_can_load():
+    log = simulate(lambda d: 180, twice_weekly(8))
+    now = at(log[-1].start_time.date())
+    exp = design(analysis(FailurePattern.grind_sticking), progress_of(log), TEMPLATES, now, "e",
+                 units=UnitSystem.imperial)
+    pounds = exp.changes[0].sets[0].weight_kg / 0.45359237
+    assert pounds == pytest.approx(round(pounds / 5) * 5) and pounds == pytest.approx(0.75 * 180 / 0.45359237, abs=8)

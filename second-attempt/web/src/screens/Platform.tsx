@@ -160,10 +160,10 @@ function LiftRow({ lift, attempts, busy, live, missed, edited, onMissed, onEdit 
         <h2>{LIFT_NAME[lift]}</h2>
         {live
           ? <div className="row">
-              {next && count < 3 && <Button size="sm" variant="danger" disabled={busy} onClick={() => onMissed({ openerKg: missed?.openerKg ?? next.weight_kg, count: count + 1 })}>{count ? "Missed it again" : "I missed my opener"}</Button>}
+              {next && count < 3 && <Button size="sm" variant="danger" waiting={busy} onClick={() => onMissed({ openerKg: missed?.openerKg ?? next.weight_kg, count: count + 1 })}>{count ? "Missed it again" : "I missed my opener"}</Button>}
               {missed && <Button size="sm" variant="quiet" onClick={() => onMissed(count > 1 ? { ...missed, count: count - 1 } : undefined)}>Undo</Button>}
             </div>
-          : <Button size="sm" variant="quiet" disabled={busy} onClick={onEdit} aria-label={`Change ${LIFT_NAME[lift].toLowerCase()} attempts`}>{edited ? "Your numbers" : "Change"}</Button>}
+          : <Button size="sm" variant="quiet" waiting={busy} onClick={onEdit} aria-label={`Change ${LIFT_NAME[lift].toLowerCase()} attempts`}>{edited ? "Your numbers" : "Change"}</Button>}
       </div>
       {missed && upcoming[0] && (
         <p className="now" role="status">
@@ -184,7 +184,7 @@ function AttemptCell({ a, gone, next }: { a: Attempt; gone: boolean; next: boole
   const plates = platesPerSide(a.weight_kg, true);
   return (
     <li className={gone ? "gone" : next ? "next" : undefined}>
-      <span className="ordinal">{ORDINAL[a.number]}{gone && <Light result="miss" size={18} />}</span>
+      <span className="ordinal">{ORDINAL[a.number]}{next && <span className="next-word"> next</span>}{gone && <Light result="miss" size={18} />}</span>
       <span className="num attempt-kg">{weightNumber(a.weight_kg)}<span className="visually-hidden"> {weightUnit}</span></span>
       {system === "imperial" && <span className="quiet">{formatNumber(a.weight_kg, 1)} kg</span>}
       <div className="attempt-plates">{plates && <Plates kg={a.weight_kg} collars height={40} />}</div>

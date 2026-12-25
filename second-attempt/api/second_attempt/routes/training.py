@@ -16,6 +16,7 @@ from ..contracts import (
     MeetRequest,
     Routine,
     SimilarSet,
+    UnitSystem,
     Workout,
 )
 from ..errors import invalid, not_found
@@ -38,8 +39,11 @@ async def progress_by_lift(repo: Repo, now: datetime) -> dict[Lift, LiftProgress
 @router.get("/workouts")
 async def workouts(ctx: Ctx, limit: Annotated[int, Query(ge=1, le=100)] = 20,
                    before: datetime | None = None) -> list[Workout]:
-    if before and before.tzinfo is None:
-        before = before.replace(tzinfo=UTC)
+    if before:
+        try:
+            before = (before if before.tzinfo else before.replace(tzinfo=UTC)).astimezone(UTC)
+        except OverflowError as error:
+            raise invalid("This date is out of range.") from error
     return await ctx.repo.workouts(limit, before)
 
 
@@ -80,7 +84,8 @@ async def coach_brief(ctx: Ctx) -> CoachBrief:
     by_lift = await progress_by_lift(repo, now)
     logged, known = await repo.workouts(), await repo.templates()
     analyses, experiments = await repo.analyses(), await repo.experiments()
-    return await asyncio.to_thread(coach.brief, logged, known, by_lift, analyses, experiments, now)
+    return await asyncio.to_thread(coach.brief, logged, known, by_lift, analyses, experiments, now,
+                                   units=UnitSystem(ctx.user.units))
 
 
 @router.get("/similar")

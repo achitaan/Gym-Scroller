@@ -8,7 +8,10 @@ import { useSession } from "@/ui/session";
 import { LIFT_NAME, plural, trendLabel } from "@/ui/words";
 import { Sparkline } from "@/ui/charts/ProgressChart";
 import { TrendGlyph } from "@/ui/TrendGlyph";
+import { mostLogged, type TopSet } from "./mostLogged";
 import { EvidenceList, Limits, Loaded } from "./shared";
+
+const RECENT = 100;   // the most the server returns at once
 
 export function TodayScreen() {
   const { session } = useSession();
@@ -16,18 +19,20 @@ export function TodayScreen() {
   const coach = useResource("coach", api.coach);
   const progress = useResource("progress", api.progress);
   if (empty) return <NewAccount session={session} />;
+  const noBarbell = progress.data?.every((p) => p.points.length === 0);
   return (
     <Page>
       <div className="today">
         <section className="today-brief" aria-label="What to do next">
+          {!coach.data && <h1 className="visually-hidden">Today</h1>}
           <Loaded from={coach} label="Your brief" rows={5}>{(b) => <Brief brief={b} />}</Loaded>
         </section>
         <aside className="today-trace">
           {coach.data && <Trace brief={coach.data} />}
         </aside>
         <section className="today-lifts" aria-labelledby="lifts-h">
-          <h2 id="lifts-h">Your three lifts</h2>
-          <Loaded from={progress} label="Your lifts">{(ps) => <LiftBoard items={ps} />}</Loaded>
+          <h2 id="lifts-h" tabIndex={-1} style={{ scrollMarginTop: 16 }}>{noBarbell ? "Your exercises" : "Your three lifts"}</h2>
+          <Loaded from={progress} label="Your lifts">{(ps) => (noBarbell ? <OtherExercises /> : <LiftBoard items={ps} />)}</Loaded>
         </section>
         <section className="today-log" aria-labelledby="log-h">
           <div className="row between">
@@ -42,13 +47,23 @@ export function TodayScreen() {
 }
 
 function NewAccount({ session }: { session: Session }) {
+  if (!session.last_sync_at) {
+    return (
+      <Page title="Your Hevy log has not been read yet">
+        <div className="stack measure-col">
+          <p className="muted">Second Attempt is connected but holds none of your workouts. Reading them usually takes under a minute.</p>
+          <div className="row"><ButtonLink href="/sync">Read my log</ButtonLink><ButtonLink href="/film" variant="secondary">Film a set</ButtonLink></div>
+        </div>
+      </Page>
+    );
+  }
   return (
     <Page title="Your Hevy log is empty">
       <div className="stack measure-col">
         <p className="muted">Strength estimates, tests and meet plans need logged sets. Log a session with a barbell squat, bench press or deadlift in Hevy, then sync.</p>
         <p className="muted">You do not have to wait to film. Bar speed and bar path come from the video alone.</p>
         <div className="row"><ButtonLink href="/film">Film a set</ButtonLink><SyncButton /></div>
-        {session.last_sync_at && <p className="quiet">Last checked {ago(session.last_sync_at)}.</p>}
+        <p className="quiet">Last checked {ago(session.last_sync_at)}.</p>
       </div>
     </Page>
   );
@@ -101,7 +116,7 @@ const SUPPORT = (c: number) => (c >= 0.7 ? "Strong support in your data" : c >= 
 function Why({ rec }: { rec: Recommendation }) {
   return (
     <details className="why">
-      <summary><span>Why this</span><span className="quiet">{SUPPORT(rec.confidence)}</span></summary>
+      <summary><span>Why this</span>{rec.kind !== "log_better" && rec.evidence.length > 0 && <span className="quiet">{SUPPORT(rec.confidence)}</span>}</summary>
       <EvidenceList items={rec.evidence} />
       <Limits items={rec.limits} />
     </details>
@@ -125,7 +140,14 @@ function RecAction({ rec, quiet }: { rec: Recommendation; quiet?: boolean }) {
     if (rec.experiment) return <Button {...look} busy={save.busy} onClick={() => void save.run()}>Look at the test</Button>;
     return <ButtonLink href="/tests" {...look}>Open your tests</ButtonLink>;
   }
-  return rec.lift ? <ButtonLink href={`/lift/${rec.lift}`} {...look}>See your {LIFT_NAME[rec.lift].toLowerCase()} history</ButtonLink> : null;
+  if (rec.lift) return <ButtonLink href={`/lift/${rec.lift}`} {...look}>See your {LIFT_NAME[rec.lift].toLowerCase()} history</ButtonLink>;
+  return quiet ? null : <Button {...look} onClick={showExercises}>See your exercises</Button>;
+}
+
+function showExercises() {
+  const heading = document.getElementById("lifts-h");
+  heading?.scrollIntoView({ block: "start" });
+  heading?.focus({ preventScroll: true });
 }
 
 function Trace({ brief }: { brief: CoachBrief }) {
@@ -141,9 +163,6 @@ function Trace({ brief }: { brief: CoachBrief }) {
 
 function LiftBoard({ items }: { items: LiftProgress[] }) {
   const { measure } = useUnits();
-  if (items.every((p) => p.points.length === 0)) {
-    return <Notice title="No barbell squat, bench press or deadlift found">Second Attempt reads the three competition lifts and their close barbell variants. Machine and dumbbell work is kept in your log but not used for strength estimates.</Notice>;
-  }
   return (
     <ul className="lifts">
       {items.map((p) => {
@@ -162,6 +181,41 @@ function LiftBoard({ items }: { items: LiftProgress[] }) {
         );
       })}
     </ul>
+  );
+}
+
+/** For people who train without the three barbell lifts: what their log says about the exercises they do most. */
+function OtherExercises() {
+  const { weight } = useUnits();
+  const recent = useResource("workouts-recent", () => api.workouts(RECENT));
+  const amount = (s: TopSet) => (s.weight_kg ? `${weight(s.weight_kg)} × ${s.reps}` : plural(s.reps, "rep"));
+  return (
+    <Loaded from={recent} label="Your exercises">
+      {(ws) => {
+        const most = mostLogged(ws);
+        return (
+          <>
+            {most.length > 0 ? (
+              <ul className="lines tall">
+                {most.map(({ id, title, sets }) => {
+                  const first = sets[0]!, last = sets.at(-1)!;
+                  return (
+                    <li key={id}>
+                      <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+                        <h3 dir="auto">{title}</h3>
+                        <p className="quiet">{sets.length > 1 ? `${amount(first)} on ${shortDate(first.day)}, first of ${sets.length} sessions` : "One session so far"}</p>
+                      </div>
+                      <p style={{ textAlign: "right", whiteSpace: "nowrap" }}><strong>{amount(last)}</strong><br /><span className="quiet">{shortDate(last.day)}</span></p>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : <p className="muted">No sets with a weight or reps in your last {plural(ws.length, "workout")}.</p>}
+            <p className="quiet measure-col" style={{ marginTop: 16 }}>Heaviest set per session, from your last {plural(ws.length, "workout")}. Filming, tests and meet plans cover the barbell squat, bench press and deadlift only. None was recognised in your log. Custom exercises are matched by their English names.</p>
+          </>
+        );
+      }}
+    </Loaded>
   );
 }
 
@@ -200,14 +254,14 @@ function WorkoutRow({ w }: { w: Workout }) {
       <details>
         <summary>
           <span className="num log-date">{shortDate(w.start_time)}</span>
-          <span className="log-title">{w.title}</span>
+          <span className="log-title" dir="auto">{w.title}</span>
           <span className="quiet">{plural(sets, "set")}</span>
           <Icon name="down" width={16} height={16} />
         </summary>
         <dl>
           {w.exercises.map((e) => (
             <div key={e.index}>
-              <dt>{e.title}</dt>
+              <dt dir="auto">{e.title}</dt>
               <dd>
                 {e.sets.map((s) => (
                   <span key={s.index} className={s.type === "warmup" ? "set warm" : "set"}>

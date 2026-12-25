@@ -35,6 +35,11 @@ export async function loadClip(id: string): Promise<Blob | null> {
   return memory.get(id) ?? (await run<Blob | undefined>("readonly", (s) => s.get(id)).catch(() => undefined)) ?? null;
 }
 
+export async function deleteAllClips(): Promise<void> {
+  memory.clear();
+  await run("readwrite", (s) => s.clear()).catch(() => undefined);
+}
+
 export async function deleteClip(id: string): Promise<void> {
   memory.delete(id);
   await run("readwrite", (s) => s.delete(id)).catch(() => undefined);

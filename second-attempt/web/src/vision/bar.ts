@@ -1,7 +1,13 @@
+import type { TrackedFrame } from "@/contracts";
 import { type Gray, pyramid, sample } from "./image";
 
 /** All coordinates are pixels of the working frame; integer coordinates are pixel centres. */
-export interface BarObservation { x: number | null; y: number | null; radius: number | null; score: number }
+export interface BarObservation {
+  x: number | null; y: number | null; radius: number | null; score: number;
+  /** How far the picture has moved since the seed frame because the camera did. Null when the background cannot tell. */
+  camera?: Shift | null;
+}
+export interface Shift { x: number; y: number }
 
 interface Pose { x: number; y: number; r: number; a: number }
 
@@ -23,6 +29,15 @@ const MIN_VISIBLE = 0.75;       // share of the disc that must be inside the fra
 // 4 m/s is faster than a competition powerlift moves the bar; a radius is 0.225 m on a full-size plate.
 const MAX_SPEED_RADII = 4 / 0.225;
 const SEARCH_ANGLES = 8;
+const STEADY_MIN_SHARE = 0.95;  // of frames with a known camera position; correcting only some would invent movement
+const CAMERA_CELL = 34;         // px between background points; a phone-shaped frame has a few hundred cells
+const CAMERA_POINTS = 40;
+const CAMERA_LEVELS = 2;        // starting from the last offset, this follows about 15 px of new shake a frame
+const CAMERA_CLEAR_RADII = 1.5; // columns this close to the bar belong to the lifter
+const CAMERA_AGREE_PX = 0.6;    // background points move together to well under a pixel; people do not
+const CAMERA_MIN_POINTS = 10;
+const CAMERA_MIN_SHARE = 0.5;   // the background must be the majority of what was followed, or it is not the background
+const CAMERA_MIN_SPREAD = 0.4;  // of the frame's height or width: one object moving as a whole is smaller than that
 
 interface Template {
   n: number;
@@ -144,10 +159,10 @@ function align(pyr: Gray[], t: Template, start: Pose, iters: number): { pose: Po
 }
 
 /** Pyramidal Lucas-Kanade for one point. Returns null when the texture cannot fix a 2D motion or the point leaves. */
-export function flowPoint(prev: Gray[], cur: Gray[], x: number, y: number, gx: number, gy: number): [number, number] | null {
+export function flowPoint(prev: Gray[], cur: Gray[], x: number, y: number, gx: number, gy: number, levels = 4): [number, number] | null {
   const size = 2 * WINDOW + 1, n = size * size;
   const I = new Float32Array(n), Ix = new Float32Array(n), Iy = new Float32Array(n);
-  const top = Math.min(3, prev.length - 1);
+  const top = Math.min(levels, prev.length) - 1;
   let dx = gx / 2 ** top, dy = gy / 2 ** top;
   for (let l = top; l >= 0; l--) {
     const P = prev[l]!, C = cur[l]!, px = x / 2 ** l, py = y / 2 ** l;
@@ -180,16 +195,35 @@ export function flowPoint(prev: Gray[], cur: Gray[], x: number, y: number, gx: n
   return nx < 0 || ny < 0 || nx > g.w - 1 || ny > g.h - 1 ? null : [nx, ny];
 }
 
-/** Strongest corner in each cell of a grid over the plate face. */
-function facePoints(g: Gray, p: Pose): [number, number][] {
-  const out: [number, number][] = [];
-  const cell = (2 * p.r) / GRID, step = Math.max(1, cell / 5);
-  for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
+/**
+ * Takes camera movement out of the bar and the pose together, so that a shaking hand does not become bar speed.
+ * `shifts` are in working pixels, `scale` is source pixels per working pixel and `frames` are in time order.
+ * Changes nothing and returns false when the background was not followed for long enough.
+ */
+export function steady(frames: TrackedFrame[], shifts: ReadonlyMap<TrackedFrame, Shift | null>, scale: number): boolean {
+  const known = frames.flatMap((f) => { const s = shifts.get(f); return s ? [{ t: f.t, ...s }] : []; });
+  if (!known.length || known.length < STEADY_MIN_SHARE * frames.length) return false;
+  let i = 0;
+  for (const f of frames) {
+    while (i + 1 < known.length && known[i + 1]!.t <= f.t) i++;
+    const a = known[i]!, b = known[Math.min(i + 1, known.length - 1)]!;
+    const u = b.t > a.t ? Math.min(1, Math.max(0, (f.t - a.t) / (b.t - a.t))) : 0;
+    const dx = (a.x + (b.x - a.x) * u) * scale, dy = (a.y + (b.y - a.y) * u) * scale;
+    if (f.bar.x != null && f.bar.y != null) f.bar = { ...f.bar, x: f.bar.x - dx, y: f.bar.y - dy };
+    if (f.pose) f.pose = f.pose.map((p) => ({ ...p, x: p.x - dx, y: p.y - dy }));
+  }
+  return true;
+}
+
+/** Strongest corner in each cell of a grid, among the places `allowed`. */
+function corners(g: Gray, x0: number, y0: number, cols: number, rows: number, cell: number, allowed: (x: number, y: number) => boolean) {
+  const out: { at: [number, number]; strength: number }[] = [];
+  const step = Math.max(1, cell / 5);
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
     let best = 4, at: [number, number] | null = null;
     for (let v = step / 2; v < cell; v += step) for (let u = step / 2; u < cell; u += step) {
-      const x = p.x - p.r + i * cell + u, y = p.y - p.r + j * cell + v;
-      if ((x - p.x) ** 2 + (y - p.y) ** 2 > (0.95 * p.r) ** 2) continue;
-      if (x < 4 || y < 4 || x > g.w - 5 || y > g.h - 5) continue;
+      const x = x0 + i * cell + u, y = y0 + j * cell + v;
+      if (x < 4 || y < 4 || x > g.w - 5 || y > g.h - 5 || !allowed(x, y)) continue;
       let a = 0, b = 0, c = 0;
       for (let q = -2; q <= 2; q += 2) for (let w = -2; w <= 2; w += 2) {
         const ix = sample(g, x + w + 1, y + q) - sample(g, x + w - 1, y + q);
@@ -199,9 +233,49 @@ function facePoints(g: Gray, p: Pose): [number, number][] {
       const e = (a + c - Math.sqrt((a - c) ** 2 + 4 * b * b)) / 18;
       if (e > best) { best = e; at = [x, y]; }
     }
-    if (at) out.push(at);
+    if (at) out.push({ at, strength: best });
   }
   return out;
+}
+
+const facePoints = (g: Gray, p: Pose) =>
+  corners(g, p.x - p.r, p.y - p.r, GRID, GRID, (2 * p.r) / GRID, (x, y) => (x - p.x) ** 2 + (y - p.y) ** 2 <= (0.95 * p.r) ** 2)
+    .map((c) => c.at);
+
+const median = (v: number[]) => { const s = [...v].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2; };
+
+/**
+ * How far the camera has moved since the seed frame, from background points away from the lifter. Every frame is
+ * compared with the seed frame itself, so the estimate does not drift.
+ */
+class CameraShift {
+  private readonly points: [number, number][];
+  private last: Shift = { x: 0, y: 0 };
+
+  constructor(private readonly seed: Gray[], bar: Pose) {
+    const g = seed[0]!, clear = CAMERA_CLEAR_RADII * bar.r;
+    this.points = corners(g, 0, 0, Math.floor(g.w / CAMERA_CELL), Math.floor(g.h / CAMERA_CELL), CAMERA_CELL, (x) => Math.abs(x - bar.x) > clear)
+      .sort((a, b) => b.strength - a.strength).slice(0, CAMERA_POINTS).map((c) => c.at);
+  }
+
+  update(cur: Gray[]): Shift | null {
+    if (this.points.length < CAMERA_MIN_POINTS) return null;
+    const moved: Match[] = [];
+    for (const [x, y] of this.points) {
+      const q = flowPoint(this.seed, cur, x, y, this.last.x, this.last.y, CAMERA_LEVELS);
+      if (q) moved.push([x, y, q[0] - x, q[1] - y]);
+    }
+    let agree: Match[] = [];
+    for (const [, , dx, dy] of moved) {
+      const near = moved.filter((m) => Math.hypot(m[2] - dx, m[3] - dy) < CAMERA_AGREE_PX);
+      if (near.length > agree.length) agree = near;
+    }
+    if (agree.length < CAMERA_MIN_POINTS || agree.length < CAMERA_MIN_SHARE * moved.length) return null;
+    const span = (i: 0 | 1) => { const v = agree.map((m) => m[i]); return Math.max(...v) - Math.min(...v); };
+    const g = cur[0]!;
+    if (span(0) < CAMERA_MIN_SPREAD * g.w && span(1) < CAMERA_MIN_SPREAD * g.h) return null;
+    return (this.last = { x: median(agree.map((m) => m[2])), y: median(agree.map((m) => m[3])) });
+  }
 }
 
 type Match = [number, number, number, number];
@@ -258,6 +332,7 @@ export class BarTracker {
   private readonly seedRadius: number;
   private readonly fine: Template;
   private readonly coarse: Template;
+  private readonly camera: CameraShift;
 
   constructor(frame: Gray, seed: { x: number; y: number; radius: number }, t: number) {
     this.prev = pyramid(frame, LEVELS);
@@ -266,6 +341,7 @@ export class BarTracker {
     this.lastT = t;
     this.fine = makeTemplate(this.prev, this.pose, PATCH);
     this.coarse = makeTemplate(this.prev, this.pose, PATCH_COARSE);
+    this.camera = new CameraShift(this.prev, this.pose);
   }
 
   /** `t` may run backwards; only the size of the step matters. */
@@ -274,16 +350,17 @@ export class BarTracker {
     const dt = Math.max(1e-3, Math.abs(t - this.lastT));
     const found = this.lost ? this.search(cur, dt) : this.follow(cur, dt);
     this.prev = cur;
+    const camera = this.camera.update(cur);
     if (!found) {
       this.lost = true;
       this.velocity = [0, 0];
-      return { x: null, y: null, radius: null, score: 0 };
+      return { x: null, y: null, radius: null, score: 0, camera };
     }
     this.velocity = this.lost ? [0, 0] : [(found.pose.x - this.pose.x) / dt, (found.pose.y - this.pose.y) / dt];
     this.pose = found.pose;
     this.lost = false;
     this.lastT = t;
-    return { x: found.pose.x, y: found.pose.y, radius: found.pose.r, score: Math.min(1, Math.max(0, found.ncc)) };
+    return { x: found.pose.x, y: found.pose.y, radius: found.pose.r, score: Math.min(1, Math.max(0, found.ncc)), camera };
   }
 
   private follow(cur: Gray[], dt: number) {

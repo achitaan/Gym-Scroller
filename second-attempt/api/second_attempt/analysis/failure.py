@@ -11,7 +11,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
+from scipy.signal import find_peaks
 
+from second_attempt.analysis.biomechanics import ANGLE_SYSTEMATIC_DEG
 from second_attempt.analysis.comparison import divergence_words, rep_indices, sticking_features, subject_and_best
 from second_attempt.analysis.segmentation import height_and_velocity
 from second_attempt.contracts import (
@@ -33,20 +35,21 @@ from second_attempt.contracts import (
 # (no support, full support) for each measured quantity
 SLOWDOWN_RAMP = (35.0, 80.0)       # % of peak speed lost in the sticking region; ordinary reps lose some too
 LOSS_RAMP = (15.0, 40.0)           # % velocity loss in the set; 15-20 % is a normal hard set
-DRIFT_RAMP = (0.015, 0.06)         # m of extra sideways travel against the best rep
+DRIFT_RAMP = (0.015, 0.06)         # m of extra horizontal travel against the best rep
 TORSO_RAMP = (5.0, 20.0)           # degrees of extra forward lean at the slowest point
 ROM_RAMP = (6.0, 25.0)             # % of range lost from the first to the last completed rep
 JUMP_RAMP = (2.5, 10.0)            # % above the heaviest comparable logged set
 BASE_DOUBT = 0.25                  # weight of "inconclusive" even with perfect data
 LOW_COVERAGE = 0.75                # below this a quarter of the bar path is guesswork
+SECOND_DIP_FRACTION = 0.25         # share of peak speed regained and lost again; less can be tracking noise
 MIN_FATIGUE_REPS = 3               # two reps cannot show a trend
 STALL_WEIGHT = 0.75                # a stop shows WHERE, which alone does not prove WHY
 
 TITLES = {
-    FailurePattern.grind_sticking: "The bar slows down in one place",
-    FailurePattern.fatigue_decay: "You ran out of speed rep by rep",
-    FailurePattern.bar_drift: "The bar left its line",
-    FailurePattern.hips_rise_first: "Your hips rose before the bar",
+    FailurePattern.grind_sticking: "The bar slows down at a sticking point",
+    FailurePattern.fatigue_decay: "You slowed down over the set",
+    FailurePattern.bar_drift: "The bar path changed",
+    FailurePattern.hips_rise_first: "You leaned further forward",
     FailurePattern.short_rom: "Your range got shorter",
     FailurePattern.load_jump: "The load was a big jump",
     FailurePattern.inconclusive: "This clip cannot settle it",
@@ -97,12 +100,13 @@ def explain(lift: Lift, trajectory: Trajectory, reps: list[Rep], metrics: SetMet
     ]
     if best is None:
         limits.append("There is no second rep to compare with, so drift and lean could not be judged.")
+    unclear = any(r.outcome == RepOutcome.uncertain for r in reps)
     doubt = _doubt(subject, metrics, trajectory, blocking, max(c.support for c in cases), failed)
     ranked = sorted([c for c in cases if c.support > 0.02] + [doubt], key=lambda c: (-c.support, c is not doubt))
     total = sum(c.support for c in ranked)
     hypotheses = [_hypothesis(c, c.support / total) for c in ranked]
     return FailureAnalysis(hypotheses=hypotheses, limits=limits,
-                           summary=_summary(subject, hypotheses, failed, comparison))
+                           summary=_summary(subject, hypotheses, failed, comparison, unclear))
 
 
 def _hypothesis(case: Case, likelihood: float) -> FailureHypothesis:
@@ -115,21 +119,23 @@ def _region(lift: Lift, height: float) -> str:
     """Where in the lift this is, and what makes that position hard."""
     if lift == Lift.squat:
         if height < 20:
-            return "just out of the bottom, where hips and knees are most bent and the stretch has to be reversed"
+            return "just out of the bottom, where your hips and knees are most bent"
         if height < 60:
-            return "around and above parallel, where the bar is furthest in front of your hips"
-        return "near the top, which is unusual for a squat and often means balance rather than strength"
+            return ("a common place to stick in a squat, because the rebound from the bottom has worn off and the "
+                    "levers at your hips and knees are still long")
+        return "near the top, which is less common in a squat. This clip alone does not show why"
     if lift == Lift.bench:
         if height < 15:
-            return "right off the chest, where the press depends on tightness and speed from the pause"
+            return "right off the chest, where your chest and front shoulders work from their most stretched position"
         if height < 60:
-            return "in the mid-range, where the shoulder lever is long and the chest hands over to the triceps"
-        return "close to lockout, where the triceps finish the press"
+            return ("in the mid-range, the usual sticking region of a bench press, where the lever at your shoulder "
+                    "is long")
+        return "in the upper part, where straightening your elbows does more of the work"
     if height < 15:
-        return "off the floor, where leg drive has to break the bar loose"
+        return "off the floor, where your legs and hips have to get a still bar moving"
     if height < 65:
-        return "around the knee, where the bar is hardest to keep close and the hips take over"
-    return "at lockout, where the hips have to finish"
+        return "between the shins and just above the knees, where your hips and back take over from your legs"
+    return "above the knees, where your hips have to finish straightening"
 
 
 def _sticking(lift: Lift, trajectory: Trajectory, subject: Rep, reps: list[Rep], failed: bool) -> Case:
@@ -140,7 +146,8 @@ def _sticking(lift: Lift, trajectory: Trajectory, subject: Rep, reps: list[Rep],
         case.add(0, height.reason or "No sticking point was found.", ref=ref)
         return case
     case = Case(FailurePattern.grind_sticking,
-                f"The lift is slowest at about {height.value:.0f}% of the way up: {_region(lift, height.value)}.")
+                f"The bar {'stopped' if failed else 'slows down'} at about {height.value:.0f}% of the way up: "
+                f"{_region(lift, height.value)}.")
     a, b = rep_indices(trajectory, subject)
     y, v = height_and_velocity(trajectory)
     if failed:
@@ -153,6 +160,14 @@ def _sticking(lift: Lift, trajectory: Trajectory, subject: Rep, reps: list[Rep],
         case.add(0.8 * ramp(lost, SLOWDOWN_RAMP), f"The bar lost {lost:.0f}% of its first peak speed at "
                  f"{height.value:.0f}% of the way up in rep {subject.index}.", height, ref)
         regained, late = sticking_features(v[a:b + 1], i)
+        dips, _ = find_peaks(-v[a + i:b + 1], prominence=SECOND_DIP_FRACTION * peak)
+        again = [a + i + int(j) for j in dips if j > 0 and v[a + i + j] <= v[a + i] + 0.1 * peak]
+        if again:
+            second = 100 * float(y[again[0]] - y[a]) / float(y[b] - y[a])
+            case.explanation = (f"The bar slows down twice, first at about {height.value:.0f}% of the way up: "
+                                f"{_region(lift, height.value)}.")
+            case.evidence.append(Evidence(source="video", ref=ref, text=(
+                f"It sped up and then slowed down again at about {second:.0f}%, to a similar or lower speed.")))
         if late < 0.25 and regained < 0.15:
             case.add(0, "The bar stayed slow after that point too, so it is not only one weak spot.", ref=ref)
     others = [r.sticking_height.value for r in reps
@@ -167,8 +182,8 @@ def _sticking(lift: Lift, trajectory: Trajectory, subject: Rep, reps: list[Rep],
 
 
 def _fatigue(trajectory: Trajectory, subject: Rep, reps: list[Rep], metrics: SetMetrics, failed: bool) -> Case:
-    case = Case(FailurePattern.fatigue_decay, "Early reps were fast enough and each later rep was slower. "
-                "That points to work capacity at this load rather than one weak position.")
+    case = Case(FailurePattern.fatigue_decay, "Your last completed rep was slower than your fastest. "
+                "That fits fatigue building up in the set more than one weak position.")
     done = [r for r in reps if r.outcome == RepOutcome.completed]
     loss = metrics.velocity_loss
     if loss.value is None:
@@ -191,15 +206,17 @@ def _fatigue(trajectory: Trajectory, subject: Rep, reps: list[Rep], metrics: Set
 
 
 def _drift(lift: Lift, subject: Rep, best: Rep | None) -> Case:
-    why = {Lift.squat: "In a squat that shifts the load toward your toes or heels.",
-           Lift.bench: "In a bench press that lengthens the lever at your shoulder.",
-           Lift.deadlift: "In a deadlift a bar away from your legs is much heavier for your back."}[lift]
-    case = Case(FailurePattern.bar_drift, f"The bar travelled further sideways than in your best rep. {why}")
+    why = {Lift.squat: "forward or back than in your best rep. That can shift the load toward your toes or heels.",
+           Lift.bench: "toward your head or feet than in your best rep. That changes the lever at your shoulder, for "
+                       "better or worse depending on the direction.",
+           Lift.deadlift: "forward or back than in your best rep. A bar further from your legs is harder on your hips "
+                          "and back."}[lift]
+    case = Case(FailurePattern.bar_drift, f"The bar travelled further {why}")
     if best is None or subject.path_deviation.value is None or best.path_deviation.value is None:
         return case
     extra = subject.path_deviation.value - best.path_deviation.value
     noise = float(np.hypot(subject.path_deviation.sigma or 0, best.path_deviation.sigma or 0))
-    text = (f"Sideways travel was {100 * subject.path_deviation.value:.1f} cm in rep {subject.index} and "
+    text = (f"Horizontal travel was {100 * subject.path_deviation.value:.1f} cm in rep {subject.index} and "
             f"{100 * best.path_deviation.value:.1f} cm in rep {best.index}.")
     case.add(0.8 * ramp(extra, DRIFT_RAMP) if extra > 2 * noise else 0, text, subject.path_deviation,
              f"rep:{subject.index}")
@@ -207,17 +224,20 @@ def _drift(lift: Lift, subject: Rep, best: Rep | None) -> Case:
 
 
 def _hips(lift: Lift, subject: Rep, best: Rep | None) -> Case:
-    case = Case(FailurePattern.hips_rise_first, "Your torso tipped further forward while the bar was slowest. "
-                "The hips gained height that the bar did not, which leaves your back to finish the lift.")
+    case = Case(FailurePattern.hips_rise_first, "Your torso leaned further forward at the slowest point than in "
+                "your best rep. That often means the hips came up faster than the chest, which puts more of the work "
+                "on your hips and back. The clip measures the lean, not why it happened.")
     if lift == Lift.bench or best is None:
         return case
     now, then = subject.angles_at_sticking.get("torso"), best.angles_at_sticking.get("torso")
     if now is None or then is None or now.value is None or then.value is None:
         return case
     extra = now.value - then.value
-    case.add(0.8 * ramp(extra, TORSO_RAMP), f"At the slowest point your torso leaned {now.value:.0f} degrees from "
-             f"vertical in rep {subject.index} and {then.value:.0f} in rep {best.index} (2D estimate).", now,
-             f"rep:{subject.index}")
+    # The offset of the landmarks from the true joints is shared by both reps; only the scatter can fake a difference.
+    scatter = float(np.sqrt(sum(max((m.sigma or 0) ** 2 - ANGLE_SYSTEMATIC_DEG**2, 0) for m in (now, then))))
+    text = (f"At the slowest point your torso leaned {now.value:.0f} degrees from vertical in rep {subject.index} "
+            f"and {then.value:.0f} in rep {best.index} (2D estimate).")
+    case.add(0.8 * ramp(extra, TORSO_RAMP) if extra > 2 * scatter else 0, text, now, f"rep:{subject.index}")
     if case.support and abs((subject.sticking_height.value or 0) - (best.sticking_height.value or 0)) > 12:
         case.support *= 0.5
         case.against.append(Evidence(
@@ -226,8 +246,8 @@ def _hips(lift: Lift, subject: Rep, best: Rep | None) -> Case:
 
 
 def _range(trajectory: Trajectory, reps: list[Rep]) -> Case:
-    case = Case(FailurePattern.short_rom, "The completed reps got shorter. Cutting range is a common way to "
-                "keep going when a position gets too hard.")
+    case = Case(FailurePattern.short_rom, "The completed reps got shorter, at the bottom or at lockout. "
+                "That often happens when a position gets too hard.")
     y, _ = height_and_velocity(trajectory)
     roms = []
     for r in reps:
@@ -280,7 +300,8 @@ def _doubt(subject: Rep, metrics: SetMetrics, trajectory: Trajectory, blocking, 
     return case
 
 
-def _summary(subject: Rep, ranked: list[FailureHypothesis], failed: bool, comparison: RepComparison | None) -> str:
+def _summary(subject: Rep, ranked: list[FailureHypothesis], failed: bool, comparison: RepComparison | None,
+             unclear: bool) -> str:
     lead = ranked[0]
     known = [h for h in ranked if h.pattern != FailurePattern.inconclusive]
     where = subject.sticking_height.value
@@ -289,8 +310,11 @@ def _summary(subject: Rep, ranked: list[FailureHypothesis], failed: bool, compar
     elif subject.outcome == RepOutcome.uncertain:
         start = f"Rep {subject.index} may have been missed. The clip does not settle whether it reached lockout."
     else:
-        start = (f"No rep failed. This set was closest to breaking in rep {subject.index}"
-                 + (f", at about {where:.0f}% of the way up." if where is not None else "."))
+        verdict = "No rep clearly failed." if unclear else "No rep failed."
+        start = (f"{verdict} Rep {subject.index} looked hardest"
+                 + (f", slowing down at about {where:.0f}% of the way up." if where is not None else "."))
+        if comparison is None:                                   # nothing to be harder than
+            start = verdict + (f" The bar slowed down at about {where:.0f}% of the way up." if where else "")
     if lead.pattern == FailurePattern.inconclusive:
         hint = f" The best hint so far: {known[0].title[0].lower()}{known[0].title[1:]}." if known else ""
         return f"{start} The cause is not clear from this clip.{hint}"

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 import tempfile
+import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -11,7 +12,7 @@ from typing import Annotated
 from fastapi import APIRouter, File, Form, UploadFile
 
 from .. import analysis
-from ..contracts import AnalyseRequest, Experiment, Lift, RepOutcome, SetAnalysis
+from ..contracts import AnalyseRequest, Experiment, Lift, RepOutcome, SetAnalysis, UnitSystem
 from ..errors import AppError, invalid, not_found
 from ..intelligence import experiments
 from ..intelligence.history import similar_sets
@@ -24,6 +25,15 @@ router = APIRouter()
 REFERENCE_LOAD_BAND = 0.05
 REFERENCE_CANDIDATES = 20
 UPLOAD_CHUNK = 1 << 20
+UPLOAD_PREFIX = "sa-upload-"
+ABANDONED_AFTER_S = 3600
+
+
+def delete_abandoned_uploads() -> None:
+    """A killed process cannot delete its video. Runs at start; the age spares uploads of a process that is still up."""
+    for left in Path(tempfile.gettempdir()).glob(f"{UPLOAD_PREFIX}*"):
+        if left.stat().st_mtime < time.time() - ABANDONED_AFTER_S:
+            left.unlink(missing_ok=True)
 
 
 def pick_reference(earlier: list[SetAnalysis], load_kg: float | None) -> SetAnalysis | None:
@@ -96,7 +106,7 @@ async def upload(ctx: Ctx, file: Annotated[UploadFile, File()], lift: Annotated[
     if not models_available(model_dir):
         raise _no_vision()
     limit = ctx.services.settings.max_upload_mb * 1_000_000
-    handle, name = tempfile.mkstemp(suffix=".mp4")
+    handle, name = tempfile.mkstemp(prefix=UPLOAD_PREFIX, suffix=".mp4")
     try:
         size = 0
         with os.fdopen(handle, "wb") as target:
@@ -140,8 +150,10 @@ async def design_experiment(analysis_id: str, ctx: Ctx) -> Experiment:
     """A draft. Nothing is stored until the user accepts it with POST /experiments."""
     source, now = await get_one(analysis_id, ctx), datetime.now(UTC)
     progress = (await progress_by_lift(ctx.repo, now))[source.lift]
-    draft = experiments.design(source, progress, await ctx.repo.templates(), now, str(uuid.uuid4()))
+    draft = experiments.design(source, progress, await ctx.repo.templates(), now, str(uuid.uuid4()),
+                               units=UnitSystem(ctx.user.units))
     if draft is None:
-        raise AppError(422, "inconclusive", "This video does not point to one clear cause, so there is nothing "
-                                            "specific to test yet. Film another set from the side.")
+        raise AppError(422, "inconclusive", "There is no fair test to build from this set yet. That takes one clear "
+                                            "cause and something to compare with: a logged history of the lift, or a "
+                                            "measured video with the load filled in.")
     return draft

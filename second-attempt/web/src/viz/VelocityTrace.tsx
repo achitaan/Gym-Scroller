@@ -168,6 +168,8 @@ const StaticLayer = memo(function StaticLayer({ analysis, series, start, end, lo
     linePath(Array.from({ length: r.to - r.from + 1 }, (_, k): [number, number] => [x(t[r.from + k]!), y(series.values[r.from + k]!)]));
   const levels = ticks(lo, hi, 4);
   const digits = tickDigits(levels);
+  const starts = analysis.reps.map((r) => x(r.concentric.start_s));
+  const tight = starts.some((at, i) => i > 0 && at - starts[i - 1]! < 34);
 
   return (
     <g>
@@ -207,7 +209,7 @@ const StaticLayer = memo(function StaticLayer({ analysis, series, start, end, lo
             }),
           )}
       </g>
-      {analysis.reps.map((r) => <RepTag key={r.index} rep={r} x0={x(r.concentric.start_s)} x1={x(r.concentric.end_s)} min={PAD.left} max={width - PAD.right} />)}
+      {analysis.reps.map((r) => <RepTag key={r.index} rep={r} tight={tight} x0={x(r.concentric.start_s)} x1={x(r.concentric.end_s)} min={PAD.left} max={width - PAD.right} />)}
       {analysis.reps.map((rep) => {
         const at = stickingTime(analysis.trajectory, rep);
         if (at == null || at < start || at > end) return null;
@@ -223,14 +225,15 @@ const StaticLayer = memo(function StaticLayer({ analysis, series, start, end, lo
   );
 });
 
-function RepTag({ rep, x0, x1, min, max }: { rep: Rep; x0: number; x1: number; min: number; max: number }) {
+/** In a tight row, a made rep keeps its number and any other keeps its light. */
+function RepTag({ rep, tight, x0, x1, min, max }: { rep: Rep; tight: boolean; x0: number; x1: number; min: number; max: number }) {
   if (x1 < min || x0 > max) return null;
   const mid = Math.min(max - 12, Math.max(min + 12, (Math.max(x0, min) + Math.min(x1, max)) / 2));
   return (
     <g transform={`translate(${mid} 16)`}>
       <title>{`Rep ${rep.index}, ${OUTCOME_LABEL[rep.outcome]}`}</title>
-      <text className="viz-reptag" x={-4} dy="0.35em" textAnchor="end">{rep.index}</text>
-      <OutcomeMark outcome={rep.outcome} x={6} />
+      {(!tight || rep.outcome === "completed") && <text className="viz-reptag" x={tight ? 0 : -4} dy="0.35em" textAnchor={tight ? "middle" : "end"}>{rep.index}</text>}
+      {(!tight || rep.outcome !== "completed") && <OutcomeMark outcome={rep.outcome} x={tight ? 0 : 6} />}
     </g>
   );
 }

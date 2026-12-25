@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from itertools import pairwise
 
 import numpy as np
 from scipy import stats
@@ -31,21 +32,24 @@ from second_attempt.contracts import (
     RoutineSet,
     SetAnalysis,
     TrendVerdict,
+    UnitSystem,
     Workout,
 )
 
 from .lifts import classify, is_variant_of
-from .progress import lift_points, robust_line
+from .progress import correlation_factor, lift_points, robust_line
 
 MIN_LIKELIHOOD = 0.35       # below this the leading explanation is not clearly ahead of the others
 MIN_BASELINE = 5            # a trend line plus a noise estimate needs at least this many sessions
 MIN_BASELINE_SPAN = 14      # days; shorter baselines cannot show a trend
 MIN_INTERVENTION = 4        # smallest arm that is allowed to reach a verdict
+MAX_GAP_DAYS = 21           # a longer break changes strength by itself, so the old trend no longer applies
 SESSIONS_PER_ARM = 6        # with about 14 baseline sessions, waiting longer adds more trend error than it removes
 BASELINE_DAYS = 112         # older training says little about the current trend
 MAX_BASELINE = 24
 MIN_E1RM_EFFECT = 0.015     # 1.5% of e1RM: roughly one attempt increment
 SAME_LOAD = 0.025           # bar speed is only comparable at the same load
+LB_KG = 0.45359237
 ALPHA = 0.05                # one-sided
 RESAMPLES = 2000
 SEED = 20260
@@ -146,12 +150,15 @@ def _choose_fix(plan: _Plan, lift: Lift, templates: list[ExerciseTemplate],
     return plan.fix, None
 
 
-def _round_load(kg: float) -> float:
-    return max(20.0, round(kg / 2.5) * 2.5)
+def _round_load(kg: float, units: UnitSystem) -> float:
+    """Nearest weight the lifter can load, never less than the empty bar."""
+    step, bar = (5 * LB_KG, 45 * LB_KG) if units is UnitSystem.imperial else (2.5, 20.0)
+    return max(bar, round(kg / step) * step)
 
 
-def _change(fix: _Fix, template: ExerciseTemplate, e1rm: Measure | None, phrase: str) -> RoutineChange:
-    weight = _round_load(e1rm.value * fix.intensity) if e1rm and e1rm.value else None
+def _change(fix: _Fix, template: ExerciseTemplate, e1rm: Measure | None, phrase: str,
+            units: UnitSystem) -> RoutineChange:
+    weight = _round_load(e1rm.value * fix.intensity, units) if e1rm and e1rm.value else None
     return RoutineChange(
         kind="add_exercise", template_id=template.id, title=template.title,
         sets=[RoutineSet(weight_kg=weight, reps=fix.reps) for _ in range(fix.sets)],
@@ -177,7 +184,7 @@ def _baseline_usable(observations: list[ExperimentObservation]) -> bool:
 
 
 def design(analysis: SetAnalysis | None, progress: LiftProgress | None, templates: list[ExerciseTemplate],
-           now: datetime, id: str) -> Experiment | None:
+           now: datetime, id: str, *, units: UnitSystem = UnitSystem.metric) -> Experiment | None:
     """Turn the leading hypothesis of a filmed set, or a stall in the log, into one falsifiable test.
 
     Returns None when the evidence does not single out something to test.
@@ -231,11 +238,12 @@ def design(analysis: SetAnalysis | None, progress: LiftProgress | None, template
         changes = []
     else:
         phrase, belief = fix.phrase.format(lift=name), fix.belief
-        what = f"Add {fix.sets} sets of {fix.reps} {phrase} at about {fix.intensity:.0%} of your estimated {name} max"
+        dose = f"{fix.sets} sets of {fix.reps} {phrase}" if fix.words else f"{fix.sets} {phrase} of {fix.reps} reps"
+        what = f"Add {dose} at about {fix.intensity:.0%} of your estimated {name} max"
         instruction = f"{what}, after your main sets. Change nothing else. {effort}"
         changes = []
         if template:
-            changes = [_change(fix, template, progress.current_e1rm if progress else None, phrase)]
+            changes = [_change(fix, template, progress.current_e1rm if progress else None, phrase, units)]
         else:
             instruction += " None of your Hevy exercises match, so add this one yourself."
     direction = "raise" if higher else "reduce"
@@ -350,7 +358,8 @@ def conclude(exp: Experiment) -> ExperimentResult:
     after = [o for o in exp.observations if o.arm == "intervention"]
     n0, n1 = len(before), len(after)
     method = ("Baseline trend line extended into the intervention sessions, residual permutation test "
-              f"({RESAMPLES} shuffles, one-sided 5%), residual bootstrap for the probability.")
+              f"({RESAMPLES} shuffles, one-sided 5%), residual bootstrap for the probability. Errors are widened when "
+              "neighbouring sessions resemble each other.")
 
     def unreadable(why: str) -> ExperimentResult:
         return ExperimentResult(verdict=ExperimentVerdict.inconclusive, effect=Measure.missing(exp.unit, why),
@@ -365,6 +374,10 @@ def conclude(exp: Experiment) -> ExperimentResult:
                           f"At least {MIN_INTERVENTION} are needed.")
 
     ordered = sorted(before, key=lambda o: o.day) + sorted(after, key=lambda o: o.day)
+    gap = max((b.day - a.day).days for a, b in pairwise(ordered[n0 - 1:]))
+    if gap > MAX_GAP_DAYS:
+        return unreadable(f"There are {gap} days between two sessions of this test. A break that long changes strength "
+                          "by itself, so the change cannot be judged.")
     t = np.array([(o.day - ordered[0].day).days for o in ordered], float)
     y = np.array([o.value for o in ordered]) * (1 if exp.higher_is_better else -1)
     treated = np.arange(n0 + n1) >= n0
@@ -384,14 +397,16 @@ def conclude(exp: Experiment) -> ExperimentResult:
         return coefficients[2], np.sqrt(np.maximum(rss / dof, floor**2) * leverage)
 
     effect, error = (float(v) for v in statistic(y))
+    residuals = y - full @ (solve @ y)
+    widen = correlation_factor(full, residuals, caution=1 / math.sqrt(n))  # one standard error of the estimate
+    error *= widen
     rng = np.random.default_rng(SEED)
     reduced = np.column_stack([np.ones_like(t), t - t.mean()])
     expected = reduced @ np.linalg.lstsq(reduced, y, rcond=None)[0]
     order = rng.permuted(np.tile(np.arange(n), (RESAMPLES, 1)), axis=1)
     null_effect, null_error = statistic((expected + (y - expected)[order]).T)
     p_value = (1 + int((null_effect / null_error >= effect / error).sum())) / (RESAMPLES + 1)
-    residuals = (y - full @ (solve @ y)) * math.sqrt(n / dof)
-    boot = effect + rng.choice(residuals, (RESAMPLES, n)) @ solve[2]
+    boot = effect + rng.choice(residuals * math.sqrt(n / dof) * widen, (RESAMPLES, n)) @ solve[2]
     probability = float(np.clip((boot > 0).mean(), 1 / RESAMPLES, 1 - 1 / RESAMPLES))
 
     margin = float(stats.t.ppf(1 - ALPHA, dof)) * error

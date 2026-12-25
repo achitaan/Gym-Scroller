@@ -56,6 +56,9 @@ def pose_track(tracked: TrackedSet) -> PoseTrack | None:
     frames = [f for f in tracked.frames if f.pose and len(f.pose) == JOINTS]
     if not frames:
         return None
+    clock = np.array([f.t for f in frames])           # a repeated or backward timestamp is the same moment again
+    keep = np.concatenate([[True], clock[1:] > np.maximum.accumulate(clock)[:-1]])
+    frames = [f for f, new in zip(frames, keep, strict=True) if new]
     image = np.array([[(p.x, -p.y, p.score) for p in f.pose] for f in frames], dtype=float)
     blank = np.full((JOINTS, 3), np.nan)
     world = None

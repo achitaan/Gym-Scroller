@@ -7,7 +7,7 @@ import numpy as np
 from scipy.signal import find_peaks
 
 from second_attempt.analysis.pose import PoseTrack, pose_track, value_at
-from second_attempt.analysis.segmentation import STILL_FRACTION, RepWindow, phase
+from second_attempt.analysis.segmentation import STILL_FRACTION, RepWindow, phase, starts_mid_rep
 from second_attempt.analysis.trajectory import BarFit, fit_bar, hidden_movement, long_gaps, scale_of
 from second_attempt.contracts import (
     Basis,
@@ -68,7 +68,11 @@ def measure_reps(tracked: TrackedSet, trajectory: Trajectory,
     usual_rom = float(np.median(full)) if full else None
     pose = pose_track(tracked)
     reps = [_measure_rep(i, w, tracked, fit, scale, lost, usual_rom, pose) for i, w in enumerate(windows, 1)]
-    return reps, _set_metrics(windows, reps, fit, scale, lost, coverage, hidden_movement(tracked, fit))
+    metrics = _set_metrics(windows, reps, fit, scale, lost, coverage, hidden_movement(tracked, fit))
+    if metrics.velocity_loss.value is not None and starts_mid_rep(fit.t, fit.y, tracked.lift):
+        metrics.velocity_loss = Measure.missing(
+            "%", "The clip starts in the middle of a rep, so your fastest rep may be missing from the comparison.")
+    return reps, metrics
 
 
 def tracking_coverage(tracked: TrackedSet) -> float:

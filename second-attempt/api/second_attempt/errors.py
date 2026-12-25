@@ -7,6 +7,19 @@ class AppError(Exception):
         self.status, self.code, self.message = status, code, message
 
 
+class NotSignedIn(AppError):
+    def __init__(self) -> None:
+        super().__init__(401, "not_signed_in", "Connect Hevy or open the demo first.")
+
+
+class HevyKeyLost(AppError):
+    """The stored tokens were encrypted with a key this server no longer has. The user's data stays."""
+
+    def __init__(self) -> None:
+        super().__init__(409, "hevy_key_lost", "This server can no longer open your Hevy connection. Connect Hevy "
+                                               "again to continue. Nothing you stored here is lost.")
+
+
 class HevyDisconnected(AppError):
     def __init__(self) -> None:
         super().__init__(401, "hevy_disconnected",

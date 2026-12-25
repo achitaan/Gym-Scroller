@@ -13,8 +13,8 @@ from second_attempt.hevy import HevyOAuth, RateLimiter
 from second_attempt.storage import make_engine, make_sessions
 from second_attempt.storage.models import User
 
+from ..fake_hevy import data
 from .conftest import make_settings, running
-from .fake_hevy import raw_routine, raw_workout
 
 API = Path(__file__).parents[2]
 POSTGRES = os.environ.get("SA_TEST_POSTGRES_URL")
@@ -43,10 +43,10 @@ def postgres():
 @pytest.mark.skipif(not POSTGRES, reason="SA_TEST_POSTGRES_URL is not set")
 async def test_full_flow_on_migrated_postgres(tmp_path, postgres):
     async with running(make_settings(tmp_path, database_url=postgres)) as harness:
-        harness.hevy.workouts["u1"], harness.hevy.routines["u1"] = [raw_workout("w1")], [raw_routine()]
+        harness.hevy.workouts["u1"], harness.hevy.routines["u1"] = [data.simple_workout("w1")], [data.routine()]
         browser, demo = harness.browser(), harness.browser()
         await browser.connect(harness.hevy, "u1", measurements=1)
-        harness.hevy.access.clear()         # forces the refresh path with SELECT FOR UPDATE
+        harness.hevy.expire_access_tokens()    # forces the refresh path with SELECT FOR UPDATE
         for _ in range(2):
             assert (await browser.post("/api/sync")).json()["workouts"] == 1
         await demo.demo()

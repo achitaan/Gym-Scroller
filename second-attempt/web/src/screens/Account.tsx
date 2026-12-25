@@ -7,6 +7,7 @@ import { ago } from "@/ui/dates";
 import { useSession } from "@/ui/session";
 import { chooseTheme, type ThemeChoice, themeChoice } from "@/ui/theme";
 import { plural } from "@/ui/words";
+import { deleteAllClips, deleteClip } from "./film/clips";
 import { SyncButton } from "./Today";
 
 export function AccountScreen() {
@@ -25,7 +26,9 @@ export function AccountScreen() {
     }
   });
   const leave = useAction(async (kind: "logout" | "disconnect") => {
+    const filmed = demo ? await api.analyses() : [];   // another account's clips can be in this browser too
     await (kind === "logout" ? api.logout() : api.disconnect());
+    await (kind === "disconnect" ? deleteAllClips() : Promise.all(filmed.map((a) => deleteClip(a.id))));
     await refresh(); // first, so no signed-in screen mounts without a session
     forgetAll();
     navigate("/", { replace: true });

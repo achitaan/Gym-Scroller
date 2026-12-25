@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/api/client";
 import { invalidate, useResource } from "@/api/resource";
-import type { Lift, SetAnalysis } from "@/contracts";
+import type { Lift, SetAnalysis, TrackedSet } from "@/contracts";
 import { Button, Chip, Link, navigate, Notice, NumberField, Page, Segmented, Spinner, useToast, useUnits } from "@/ui";
 import type { PlateSeed, TrackProgress } from "@/vision";
 import { OUTCOME_LABEL, OutcomeMark } from "@/viz/VelocityTrace";
@@ -12,6 +12,8 @@ import "./film.css";
 
 const LIFTS: { value: Lift; label: string }[] = [{ value: "squat", label: "Squat" }, { value: "bench", label: "Bench" }, { value: "deadlift", label: "Deadlift" }];
 const MAX_SECONDS = 180;     // beyond this a phone spends many minutes on one set
+const MIN_SECONDS = 1;       // shorter than any rep that starts and ends at rest
+const OPENING_MS = 15_000;   // a local file that shows nothing after this long is stuck, not slow
 
 export function FilmScreen() {
   const [file, setFile] = useState<File | null>(null);
@@ -63,7 +65,7 @@ function Guide() {
         <li><span className="num">1</span><span><strong>Film from the side</strong>Point the camera along the bar, so the plate looks like a circle.</span></li>
         <li><span className="num">2</span><span><strong>Keep the camera still</strong>Use a tripod, or lean the phone on a bench. Camera movement reads as bar movement.</span></li>
         <li><span className="num">3</span><span><strong>Show the whole plate, all the way up and down</strong>The plate is the ruler. Stand back about three metres, at bar height.</span></li>
-        <li><span className="num">4</span><span><strong>Film one set</strong>Start before the first rep and stop after the last.</span></li>
+        <li><span className="num">4</span><span><strong>Film one set</strong>Start before the first rep and stop after the last. Use normal video: slow motion gives wrong speeds.</span></li>
       </ol>
     </section>
   );
@@ -100,6 +102,21 @@ function PastSets({ items, loading }: { items: SetAnalysis[] | undefined; loadin
 type PlateChoice = "standard" | "other" | "unknown";
 type Job = { stage: "setup" } | { stage: "tracking"; progress: TrackProgress } | { stage: "sending" };
 
+const BROKEN = {
+  format: {
+    title: "This browser cannot open that clip",
+    help: "The file may be damaged, or in a video format this browser does not know. On iPhone, set Settings, Camera, Formats to Most Compatible and film again. Otherwise try another browser.",
+  },
+  damaged: {
+    title: "Part of this clip cannot be read",
+    help: "The file is damaged or was only partly copied. Copy it again from the phone that filmed it, then choose the new file.",
+  },
+  stuck: {
+    title: "This clip is not opening",
+    help: "Close other apps and choose it again. If it is still in the cloud, download it to this phone first.",
+  },
+} as const;
+
 const STAGE_TEXT = { loading_models: "Loading the tracker", tracking: "Following the bar", finishing: "Finishing" } as const;
 
 function Mark({ file, onDiscard }: { file: File; onDiscard: () => void }) {
@@ -108,7 +125,8 @@ function Mark({ file, onDiscard }: { file: File; onDiscard: () => void }) {
   const [url, setUrl] = useState<string>();
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
   const [meta, setMeta] = useState<{ width: number; height: number; duration: number } | null>(null);
-  const [unplayable, setUnplayable] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [broken, setBroken] = useState<keyof typeof BROKEN | null>(null);
   const [time, setTime] = useState(0);
   const [mark, setMark] = useState<{ seed: PlateSeed; time: number } | null>(null);
   const [finding, setFinding] = useState(false);
@@ -124,6 +142,7 @@ function Mark({ file, onDiscard }: { file: File; onDiscard: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const finder = useRef<AbortController | null>(null);
   const tracker = useRef<AbortController | null>(null);
+  const kept = useRef<{ inputs: string; tracked: TrackedSet } | null>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
 
   const workouts = useResource("workouts:film", () => api.workouts(30));
@@ -135,6 +154,11 @@ function Mark({ file, onDiscard }: { file: File; onDiscard: () => void }) {
     setUrl(u);
     return () => URL.revokeObjectURL(u);
   }, [file]);
+  useEffect(() => {
+    if (ready || broken) return;
+    const timer = setTimeout(() => setBroken("stuck"), OPENING_MS);
+    return () => clearTimeout(timer);
+  }, [ready, broken]);
   useEffect(() => () => {
     finder.current?.abort();
     tracker.current?.abort();
@@ -174,7 +198,7 @@ function Mark({ file, onDiscard }: { file: File; onDiscard: () => void }) {
     setNotFound(false);
   };
   const tap = async (x: number, y: number) => {
-    if (!video || video.seeking) return;
+    if (!video || !ready || video.seeking) return;
     stopFinding();
     const { refineTap } = await import("@/vision");
     setMark({ seed: refineTap(video, x, y), time: video.currentTime });
@@ -193,6 +217,7 @@ function Mark({ file, onDiscard }: { file: File; onDiscard: () => void }) {
   const problem =
     !mark ? "Mark the plate first."
     : mark.time < range.start || mark.time > range.end ? "The plate is marked outside the trimmed part. Mark it on a frame inside it."
+    : range.end - range.start < MIN_SECONDS ? "Less than one second is selected. Include the whole set."
     : range.end - range.start > MAX_SECONDS ? "This clip is over three minutes. Trim it to one set."
     : plate === "other" && !plateCm ? "Enter the plate diameter, or choose Not sure."
     : null;
@@ -206,30 +231,39 @@ function Mark({ file, onDiscard }: { file: File; onDiscard: () => void }) {
     setJob({ stage: "tracking", progress: { stage: "loading_models", fraction: 0 } });
     window.scrollTo(0, 0);
     const seen: { t: number; x: number; y: number }[] = [];
-    let step = "track";
+    const inputs = JSON.stringify([lift, mark, diameterM, trim]);
+    let sending = false;
     try {
-      const { trackSet } = await import("@/vision");
-      const tracked = await trackSet({
-        video, lift, seed: mark.seed, seedTime: mark.time, plateDiameterM: diameterM, range: trim ?? undefined, signal: ctl.signal,
-        onProgress: (p) => {
-          setJob({ stage: "tracking", progress: p });
-          if (p.bar && p.t != null) seen.push({ t: p.t, x: p.bar.x, y: p.bar.y });
-          drawLive(overlay.current, video, seen, p);
-        },
-      });
-      step = "send";
+      // A failed upload must not cost the lifter a second read of the same clip.
+      if (kept.current?.inputs !== inputs) {
+        const { trackSet } = await import("@/vision");
+        const tracked = await trackSet({
+          video, lift, seed: mark.seed, seedTime: mark.time, plateDiameterM: diameterM, range: trim ?? undefined, signal: ctl.signal,
+          onProgress: (p) => {
+            setJob({ stage: "tracking", progress: p });
+            if (p.bar && p.t != null) seen.push({ t: p.t, x: p.bar.x, y: p.bar.y });
+            drawLive(overlay.current, video, seen, p);
+          },
+        });
+        kept.current = { inputs, tracked };
+      }
+      sending = true;
       setJob({ stage: "sending" });
       const link = links.find((l) => l.key === linkKey);
       const result = await api.analyse({
-        tracked, load_kg: loadKg, linked_workout_id: link?.workoutId ?? null, linked_exercise_index: link?.exerciseIndex ?? null, linked_set_index: link?.setIndex ?? null,
+        tracked: kept.current.tracked, load_kg: loadKg, linked_workout_id: link?.workoutId ?? null, linked_exercise_index: link?.exerciseIndex ?? null, linked_set_index: link?.setIndex ?? null,
       });
-      if (!(await saveClip(result.id, file))) toast("Your browser would not store the clip. It plays until you close this page.");
+      // Storing a large clip can take a while, and it already plays from memory.
+      void saveClip(result.id, file).then((stored) => stored || toast("Your browser would not store the clip. It plays until you close this page."));
       invalidate("analyses", "coach", "experiments");
-      navigate(`/film/${result.id}`);
+      if (!ctl.signal.aborted) navigate(`/film/${result.id}`);
     } catch (e) {
       setJob({ stage: "setup" });
       if (ctl.signal.aborted) return;
-      setError(step === "send" && e instanceof Error ? e.message : `The bar could not be followed in this clip. ${e instanceof Error ? e.message : ""} Check that the ring sits on the plate, then try again.`);
+      const why = e instanceof Error ? e.message : "";
+      setError(sending ? `${why} The clip has been read already, so trying again only sends the numbers.`
+        : e instanceof Error && e.name === "ClipError" ? why
+        : `The bar could not be followed in this clip. ${why} Check that the ring sits on the plate, then try again.`);
     }
   };
 
@@ -245,29 +279,40 @@ function Mark({ file, onDiscard }: { file: File; onDiscard: () => void }) {
       <div className="film-mark">
         <div className="stack">
           <div className="marker">
-            <div className="marker-box" style={meta ? { aspectRatio: `${meta.width} / ${meta.height}`, width: `min(100%, calc(58dvh * ${meta.width / meta.height}))` } : { minHeight: 240 }}>
+            <div className="marker-box" data-ready={ready || undefined} style={meta ? { aspectRatio: `${meta.width} / ${meta.height}`, width: `min(100%, calc(58dvh * ${meta.width / meta.height}))` } : { minHeight: 240 }}>
               <video
                 ref={setVideo} src={url} muted playsInline preload="auto" aria-label="Your clip"
-                onLoadedMetadata={(e) => setMeta({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight, duration: Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0 })}
+                onLoadedMetadata={(e) => {
+                  const v = e.currentTarget;
+                  // Sound plays without a picture when only the video format is unknown.
+                  if (!v.videoWidth) return setBroken("format");
+                  setMeta({ width: v.videoWidth, height: v.videoHeight, duration: Number.isFinite(v.duration) ? v.duration : 0 });
+                  // iPhones load no picture until the video is played or moved.
+                  v.currentTime = 0.001;
+                }}
                 onDurationChange={(e) => { const d = e.currentTarget.duration; if (Number.isFinite(d)) setMeta((m) => m && { ...m, duration: d }); }}
-                onLoadedData={(e) => void findIfReady(e.currentTarget)}
+                onLoadedData={(e) => { setReady(true); void findIfReady(e.currentTarget); }}
                 onSeeked={(e) => !working && setTime(e.currentTarget.currentTime)}
-                onError={() => setUnplayable(true)}
+                onError={() => setBroken(ready ? "damaged" : "format")}
               />
-              {video && meta && !working && (
+              {video && meta && ready && !broken && !working && (
                 <PlateMarker video={video} width={meta.width} height={meta.height} seed={mark?.seed ?? null} stale={stale} onTap={tap} onChange={(seed) => mark && setMark({ ...mark, seed })} />
               )}
               {working && <canvas ref={overlay} aria-hidden="true" />}
             </div>
           </div>
 
-          {unplayable && (
-            <Notice tone="error" title="This browser cannot open that clip" actions={<Button size="sm" variant="secondary" onClick={onDiscard}>Choose another</Button>}>
-              It may use a format this browser does not support. On iPhone, filming with Camera set to Most Compatible gives a clip that opens everywhere.
+          {!ready && !broken && <Spinner label="Opening the clip" />}
+          {broken && !working && (
+            <Notice tone="error" title={BROKEN[broken].title} actions={<Button size="sm" variant="secondary" onClick={onDiscard}>Choose another</Button>}>{BROKEN[broken].help}</Notice>
+          )}
+          {ready && !broken && !working && meta && meta.duration > 0 && meta.duration < MIN_SECONDS && (
+            <Notice tone="error" title="This clip is too short" actions={<Button size="sm" variant="secondary" onClick={onDiscard}>Choose another</Button>}>
+              It lasts {meta.duration.toFixed(1)} seconds. Start filming before the first rep and stop after the last.
             </Notice>
           )}
 
-          {meta && !working && (
+          {meta && ready && !broken && !working && (
             <>
               <div role="status">
                 {finding ? <p className="row"><Spinner />Looking for the plate. You can also tap it.</p>
@@ -301,6 +346,7 @@ function Mark({ file, onDiscard }: { file: File; onDiscard: () => void }) {
             </div>
             <p>{job.stage === "tracking" ? STAGE_TEXT[job.progress.stage] : "Measuring the reps"}</p>
             <p className="privacy">Your video stays on this phone. Only the tracked numbers are sent.</p>
+            {job.stage === "tracking" && <p className="quiet">{job.progress.stage === "loading_models" ? "The first time, this downloads about 23 MB." : "Keep this page open. If the phone locks, reading goes on when you come back."}</p>}
             {job.stage === "tracking" && <div><Button variant="secondary" onClick={() => tracker.current?.abort()}>Cancel</Button></div>}
           </div>
         ) : (
@@ -328,10 +374,10 @@ function Mark({ file, onDiscard }: { file: File; onDiscard: () => void }) {
               </span>
               {plate === "other" && <NumberField label="Plate diameter" hideLabel unit="cm" value={plateCm} onChange={setPlateCm} min={15} max={60} />}
             </div>
-            {error && <Notice tone="error" title="That did not work">{error}</Notice>}
+            {error && !broken && <Notice tone="error" title="That did not work">{error}</Notice>}
             <div className="stack">
-              <Button type="submit" block disabled={!!problem || !meta || unplayable}>Read this set</Button>
-              {problem && meta && <p className="quiet">{problem}</p>}
+              <Button type="submit" block disabled={!!problem || !ready || !!broken}>Read this set</Button>
+              {problem && ready && !broken && <p className="quiet">{problem}</p>}
               <p className="privacy">Your video stays on this phone. Only the tracked numbers are sent.</p>
               <Button variant="quiet" onClick={onDiscard}>Choose another clip</Button>
             </div>
@@ -347,12 +393,15 @@ const BONES = [[11, 13], [13, 15], [12, 14], [14, 16], [11, 12], [11, 23], [12, 
 function drawLive(canvas: HTMLCanvasElement | null, video: HTMLVideoElement, seen: { t: number; x: number; y: number }[], p: TrackProgress) {
   const ctx = canvas?.getContext("2d");
   if (!canvas || !ctx || !video.videoWidth) return;
-  if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
+  // Screen resolution is enough: a 4K canvas would cost 33 MB and be cleared for every frame.
+  const dpr = Math.min(2, devicePixelRatio), w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
   }
-  const px = canvas.width / (canvas.clientWidth || canvas.width);
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const px = video.videoWidth / (canvas.clientWidth || video.videoWidth);
+  ctx.setTransform(w / video.videoWidth, 0, 0, h / video.videoHeight, 0, 0);
+  ctx.clearRect(0, 0, video.videoWidth, video.videoHeight);
   ctx.lineCap = ctx.lineJoin = "round";
   if (p.pose) {
     ctx.strokeStyle = "rgb(255 255 255 / 0.6)";

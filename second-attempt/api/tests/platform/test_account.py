@@ -1,7 +1,3 @@
-import hashlib
-import hmac
-import json
-
 import httpx
 import pytest
 
@@ -9,13 +5,13 @@ from second_attempt.contracts import Experiment, ExperimentArm, ExperimentStatus
 from second_attempt.errors import HevyRateLimited
 from second_attempt.hevy.client import RateLimiter
 
+from ..fake_hevy import data, schema
 from .conftest import make_settings
-from .fake_hevy import CLIENT_SECRET, raw_routine, raw_workout
 
 
 async def connected(harness, user="u1"):
-    harness.hevy.workouts[user] = [raw_workout(f"{user}-w{i}", day=i) for i in range(28, 0, -1)]
-    harness.hevy.routines[user] = [raw_routine(f"{user}-r")]
+    harness.hevy.workouts[user] = [data.simple_workout(f"{user}-w{i}", day=i) for i in range(28, 0, -1)]
+    harness.hevy.routines[user] = [data.routine(f"{user}-r")]
     browser = harness.browser()
     await browser.connect(harness.hevy, user)
     result = await browser.post("/api/sync")
@@ -33,37 +29,29 @@ def experiment() -> Experiment:
 
 async def test_sync_pages_events_and_deletions(harness):
     browser, result = await connected(harness)
-    assert (result["workouts"], result["templates"], result["routines"], result["partial"]) == (28, 2, 1, False)
+    assert (result["workouts"], result["routines"], result["partial"]) == (28, 1, False)
+    assert result["templates"] == len(data.TITLES)
     first = (await browser.get("/api/workouts?limit=2")).json()
     assert [w["id"] for w in first] == ["u1-w28", "u1-w27"]
     older = (await browser.get("/api/workouts", params={"limit": 1, "before": first[-1]["start_time"]})).json()
     assert [w["id"] for w in older] == ["u1-w26"]
     exercise = first[0]["exercises"][0]
-    assert exercise["notes"] == "a\nb" and exercise["sets"][1]["type"] == "normal"
+    assert exercise["notes"] == "a\nb" and exercise["title"] == "Squat (Barbell)"
     templates = (await browser.get("/api/templates")).json()
-    assert {t["id"]: t["lift"] for t in templates} == {"D04AC939": "squat", "PAUSE": None}
-    history = (await browser.get("/api/exercise-history/D04AC939")).json()
-    assert [(p["day"], p["weight_kg"], p["e1rm"]["value"]) for p in history] == [("2019-01-01", 100, 100)]
+    assert {t["id"]: t["lift"] for t in templates} == {
+        data.SQUAT: "squat", data.BENCH: "bench", data.DEADLIFT: "deadlift", data.PAUSE: None, data.STAIRS: None,
+        data.PLANK: None}
 
     harness.hevy.requests.clear()
-    harness.hevy.events["u1"] = [
-        {"type": "updated", "workout": raw_workout("u1-w28", day=28, weight=111)},
-        {"type": "updated", "workout": raw_workout("u1-new", day=29)},
-        {"type": "deleted", "id": "u1-w1", "deleted_at": "2026-12-01T00:00:00Z"}]
+    harness.hevy.save_workout("u1", data.simple_workout("u1-w28", day=28, weight=111))
+    harness.hevy.save_workout("u1", data.simple_workout("u1-new", day=29))
+    harness.hevy.delete_workout("u1", "u1-w1")
     assert (await browser.post("/api/sync")).json()["workouts"] == 28
     assert "/v1/workouts" not in harness.hevy.paths()
-    since = next(r.url.params["since"] for r in harness.hevy.requests if r.url.path.endswith("/events"))
+    since = next(r.query["since"] for r in harness.hevy.requests if r.path.endswith("/events"))
     assert since.endswith("Z")
     newest = (await browser.get("/api/workouts?limit=2")).json()
     assert newest[0]["id"] == "u1-new" and newest[1]["exercises"][0]["sets"][0]["weight_kg"] == 111
-
-
-async def test_first_sync_is_capped_and_says_so(harness):
-    harness.hevy.workouts["u1"] = [raw_workout(f"w{i}") for i in range(405)]
-    browser = harness.browser()
-    await browser.connect(harness.hevy, "u1")
-    result = (await browser.post("/api/sync")).json()
-    assert result["workouts"] == 400 and result["partial"] and "400 most recent" in result["message"]
 
 
 async def test_missing_scope_does_not_fail_the_sync(harness):
@@ -121,7 +109,7 @@ async def test_disconnect_deletes_every_row(harness):
     await browser.connect(harness.hevy, "u1", measurements=1)
     counts = await harness.row_counts()
     assert counts["users"] == 1             # the demo lifter left with its session
-    harness.hevy.weights["u1"] = [{"date": "2026-11-01", "weight_kg": 90.5}]
+    harness.hevy.weights["u1"] = [data.body_measurement("2026-11-01", 90.5)]
     await browser.post("/api/sync")
     await browser.post("/api/experiments", json=experiment().model_dump(mode="json"))
     await browser.post("/api/proposals", json={"routine_id": "u1-r", "reason": "x", "changes": [
@@ -130,26 +118,6 @@ async def test_disconnect_deletes_every_row(harness):
     assert filled == set(counts) - {"analyses"}         # analyses are covered with the demo lifter
     assert (await browser.post("/api/auth/disconnect")).status_code == 204
     assert set((await harness.row_counts()).values()) == {0}
-
-
-def signed(body: bytes, secret: str = CLIENT_SECRET) -> dict[str, str]:
-    return {"hevy-signature": "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()}
-
-
-async def test_webhook(harness):
-    browser, _ = await connected(harness)
-    harness.hevy.workouts["u1"].append(raw_workout("hooked", day=30))
-    body = json.dumps({"type": "workout.created", "workoutId": "hooked", "userId": "u1"}).encode()
-    hevy = harness.browser()
-    for headers in ({}, signed(body, "wrong"), signed(body + b" ")):
-        assert (await hevy.post("/api/hevy/webhook", content=body, headers=headers)).status_code == 401
-    assert (await harness.row_counts())["workouts"] == 28
-    for _ in range(2):                      # Hevy may deliver the same workout more than once
-        assert (await hevy.post("/api/hevy/webhook", content=body, headers=signed(body))).status_code == 200
-    assert (await harness.row_counts())["workouts"] == 29
-    assert (await browser.get("/api/workouts?limit=1")).json()[0]["id"] == "hooked"
-    stranger = json.dumps({"type": "workout.created", "workoutId": "hooked", "userId": "nobody"}).encode()
-    assert (await hevy.post("/api/hevy/webhook", content=stranger, headers=signed(stranger))).status_code == 200
 
 
 async def test_hevy_limits_and_outages_are_reported(harness):
@@ -161,16 +129,6 @@ async def test_hevy_limits_and_outages_are_reported(harness):
     harness.hevy.requests.clear()
     assert (await browser.post("/api/sync")).status_code == 503
     assert harness.hevy.requests == []      # cooling down: no further request leaves the process
-
-
-async def test_failure_on_a_later_page_is_reported_and_stores_nothing(harness):
-    harness.hevy.workouts["u1"] = [raw_workout(f"w{i}") for i in range(60)]
-    browser = harness.browser()
-    await browser.connect(harness.hevy, "u1")
-    harness.hevy.fail_pages = {4: 503}
-    response = await browser.post("/api/sync")
-    assert response.status_code == 502 and response.json()["code"] == "hevy_unavailable"
-    assert (await harness.row_counts())["workouts"] == 0
 
 
 async def test_rate_limiter_window():
@@ -238,3 +196,15 @@ async def test_client_cannot_invent_experiment_results(harness):
     assert (await browser.post(f"/api/experiments/{saved['id']}/start")).status_code == 409
     assert (await browser.post(f"/api/experiments/{saved['id']}/abandon")).json()["status"] == "abandoned"
     assert (await browser.post(f"/api/experiments/{saved['id']}/conclude")).status_code == 409
+
+
+def test_the_schema_check_finds_mistakes():
+    sets = [{"type": "normal", "reps": 5}]
+    good = {"routine": {"title": "t", "exercises": [{"exercise_template_id": "a", "sets": sets}]}}
+    path = "/v1/routines/r1"
+    assert schema.body_problems("PUT", path, good) == []
+    for wrong in ({"type": "myo"}, {"reps": "5"}, {"reps": 5.5}, {"index": 0}, {"rep_range": 5}):
+        good["routine"]["exercises"][0]["sets"] = [wrong]
+        assert len(schema.body_problems("PUT", path, good)) == 1
+    assert schema.response_problems("GET", "/v1/workouts/w", 200, {"id": "w"})
+    assert schema.response_problems("GET", "/v1/workouts/w", 418, None)

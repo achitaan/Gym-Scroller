@@ -19,7 +19,7 @@ img, svg, video, canvas { display: block; max-width: 100%; }
 summary { cursor: pointer; }
 table { border-collapse: collapse; width: 100%; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
-main:focus { outline: none; }
+main:focus, h1:focus, h3:focus, p:focus { outline: none; } /* reached by script, never by Tab */
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .num { font-variant-numeric: tabular-nums lining-nums; font-stretch: 68%; font-weight: 700; letter-spacing: -0.01em; line-height: 0.9; }
 .num small { font-size: 0.42em; font-weight: 560; font-stretch: 80%; letter-spacing: 0; margin-left: 0.18em; }
@@ -36,6 +36,7 @@ main:focus { outline: none; }
 /* page */
 .page { width: 100%; max-width: var(--page); margin: 0 auto; padding: var(--s5) var(--gutter) var(--s8); }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s4); margin-bottom: var(--s5); }
+.page-head > div:first-child { min-width: 0; overflow-wrap: anywhere; }
 .page-head .back { display: inline-flex; align-items: center; min-height: var(--tap); gap: var(--s2); font-size: var(--t-sm); color: var(--ink-2); text-decoration: none; }
 .page-head .back:hover { color: var(--ink); }
 
@@ -58,21 +59,22 @@ main:focus { outline: none; }
 .btn-quiet.btn-sm { padding: 0 var(--s3); }
 .btn-sm { min-height: var(--tap); padding: 0 var(--s4); font-size: var(--t-sm); }
 .btn-block { width: 100%; }
-.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn:disabled, .btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
 .icon-btn { display: inline-grid; place-items: center; width: var(--tap); height: var(--tap); border: 0; background: transparent; border-radius: var(--radius); flex: none; }
 .icon-btn:hover:not(:disabled) { background: var(--sunken); }
 .icon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .icon-btn svg { width: 22px; height: 22px; }
 
 /* segmented */
-.seg { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--rule-strong); border-radius: var(--radius); overflow: clip; }
-.seg-block { display: grid; }
-.seg label { position: relative; min-width: 0; }
+.seg { display: inline-flex; flex-wrap: wrap; max-width: 100%; border: 1px solid var(--rule-strong); border-radius: var(--radius); overflow: clip; }
+.seg-block { display: flex; }
+.seg label { position: relative; display: grid; flex: 1 1 0; min-width: max-content; }
 .seg input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.seg span { display: grid; place-items: center; min-height: 44px; padding: 0 var(--s4); font-size: var(--t-sm); font-weight: 560; text-align: center; }
+.seg span { display: grid; place-items: center; min-height: 44px; padding: 0 clamp(6px, 3vw, var(--s4)); font-size: var(--t-sm); font-weight: 560; line-height: 1.2; text-align: center; }
 .seg label + label span { border-left: 1px solid var(--rule); }
 .seg input:checked + span { background: var(--action); color: var(--on-action); }
-.seg input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: -4px; }
+.seg input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: -5px; }
+.seg input:checked:focus-visible + span { outline-color: var(--on-action); }
 .seg input:disabled + span { opacity: 0.45; }
 
 /* fields */
@@ -122,11 +124,24 @@ dialog.sheet[open] { animation: rise 0.28s var(--ease); }
 .toast-error { background: var(--miss); color: var(--bg); }
 
 /* measure */
+.measure { display: inline-flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.3em; }
 .measure .num, .measure .sigma { white-space: nowrap; }
-.measure .sigma { color: var(--ink-3); font-size: 0.72em; font-weight: 500; font-stretch: 84%; margin-left: 0.3em; }
-.measure-note { display: block; color: var(--ink-3); font: 400 var(--t-xs)/1.4 var(--font); font-stretch: 100%; letter-spacing: 0; white-space: normal; margin-top: 4px; }
+.measure .sigma { color: var(--ink-3); font-size: 0.72em; font-weight: 500; font-stretch: 84%; }
+.measure-note { display: block; flex-basis: 100%; color: var(--ink-3); font: 400 var(--t-xs)/1.4 var(--font); font-stretch: 100%; letter-spacing: 0; white-space: normal; margin-top: 4px; }
 .measure-missing { white-space: normal; color: var(--ink-2); font: 400 var(--t-sm)/1.45 var(--font); font-stretch: 100%; letter-spacing: 0; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+
+/* High contrast modes repaint backgrounds and borders but not SVG, so the inks become system colours everywhere. */
+@media (forced-colors: active) {
+  :root, :root[data-theme] {
+    --bg: Canvas; --surface: Canvas; --sunken: Canvas; --ink: CanvasText; --ink-2: CanvasText; --ink-3: CanvasText;
+    --rule: GrayText; --rule-strong: CanvasText; --action: Highlight; --on-action: HighlightText; --miss: CanvasText;
+    --make-fill: Canvas; --caution: CanvasText; --focus: Highlight; --band: GrayText; --plate-edge: CanvasText;
+  }
+  .seg input:checked + span, .tally i, .tally i.on, .make::before, .make i, .nav a[aria-current]::before, .tip, .chip-strong { forced-color-adjust: none; }
+  .skeleton, .diff { border: 1px solid GrayText; }
+  .diff li.added { outline: 1px solid CanvasText; }
 }
