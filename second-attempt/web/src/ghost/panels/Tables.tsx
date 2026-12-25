@@ -12,12 +12,12 @@ const Shown = ({ m, signed, fallback }: { m: Measure | undefined; signed?: boole
   return <span className="gm-p-val"><span className="num">{signed && (m?.value ?? 0) > 0 && Number(s.value) !== 0 ? "+" : ""}{s.value}</span>{s.sigma && <span className="num gm-p-pm">{"\u00b1"}{s.sigma}</span>} <small>{s.unit}</small></span>;
 };
 
-const ROWS: { key: keyof DifferenceSummary; label: string; of?: (r: GhostRep) => Measure | undefined }[] = [
+const ROWS: { key: keyof DifferenceSummary; label: string; of?: (r: GhostRep, share: number) => Measure | undefined }[] = [
   { key: "duration", label: "Lift duration", of: (r) => r.concentric_duration },
   { key: "mean_velocity", label: "Mean speed", of: (r) => r.mean_velocity },
   { key: "peak_velocity", label: "Peak speed", of: (r) => r.peak_velocity },
   { key: "sticking_velocity", label: "Slowest speed in the sticking region", of: (r) => r.sticking?.min_velocity },
-  { key: "sticking_height", label: "Height of the slowest point", of: (r) => (r.sticking ? { value: r.sticking.min_height * 100, unit: "%" } : undefined) },
+  { key: "sticking_height", label: "Height of the slowest point", of: (r, share) => (r.sticking ? { value: r.sticking.min_height * share * 100, unit: "%" } : undefined) },
   { key: "rom", label: "Range of motion", of: (r) => r.rom },
   { key: "rom_percent", label: "Range of motion, relative" },
   { key: "drift", label: "Horizontal drift", of: (r) => r.drift },
@@ -28,6 +28,8 @@ const ROWS: { key: keyof DifferenceSummary; label: string; of?: (r: GhostRep) =>
 
 export function DifferenceTable({ comparison: c, analyses }: PanelProps) {
   const now = rep(analyses, c.subject.ref), r = c.references[0], then = r && !c.band ? rep(analyses, r.ref) : undefined;
+  // a missed rep's heights are shares of what it reached; put both on the completed rep's travel, like the difference
+  const both = [now, then], share = (q: GhostRep) => fullTravel(q, both) ?? 1;
   return (
     <div className="gm-p">
       <table className="gm-p-table">
@@ -39,8 +41,8 @@ export function DifferenceTable({ comparison: c, analyses }: PanelProps) {
             return (
               <tr key={key} className={has ? undefined : "gm-p-row-none"}>
                 <th scope="row">{label}</th>
-                <td className="gm-p-wide">{of && now && <Shown m={same(of(now))} fallback={"\u2013"} />}</td>
-                {then && <td className="gm-p-wide">{of && <Shown m={same(of(then))} fallback={"\u2013"} />}</td>}
+                <td className="gm-p-wide">{of && now && <Shown m={same(of(now, share(now)))} fallback={"\u2013"} />}</td>
+                {then && <td className="gm-p-wide">{of && <Shown m={same(of(then, share(then)))} fallback={"\u2013"} />}</td>}
                 {has ? <><td><Shown m={m} signed /></td><td className={clear ? "gm-p-clear" : "gm-p-quiet"}>{clear == null ? "No uncertainty given" : clear ? <><i aria-hidden="true" />Clear</> : "Within noise"}</td></>
                   : <td colSpan={2} className="gm-p-none">{m.reason ?? "Not measured"}</td>}
               </tr>

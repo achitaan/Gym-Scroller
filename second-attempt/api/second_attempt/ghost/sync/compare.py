@@ -354,6 +354,8 @@ def _headline(e: DivergenceEvent | None, who: str, sub: RepView, ref: RepView) -
     else:
         what = f"The bar accelerates {'more' if more else 'less'} than {who}"
     after = max(0.0, e.subject_s - start)
+    if e.phase == "concentric" and (e.height or 0) < 0.02 and after < 0.1:
+        return f"{what} from the start of the drive."
     if e.phase == "concentric":
         return f"{what} from {100 * (e.height or 0):.0f} % of the way up, {after:.2f} s into the drive."
     return f"{what} from {after:.2f} s into the {'descent' if down else 'pause'}."
@@ -436,7 +438,8 @@ def compare(subject: RepSlice, references: list[RepSlice], request: CompareReque
     listed = [e for e in events.values() if e is not None]
     earliest = _earliest(listed)
 
-    conc = _phase_index(mode, grid, t_s, sub) == 2
+    # same window as the divergence search: from the start of the drive on, also after a missed rep stalls
+    conc = np.asarray(t_s) >= sub.cs - 1e-6
     differences = _differences(
         sub, [refs[k] for k in used], unit, {c.name: c for c in channels}, conc, confidence
     )

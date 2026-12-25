@@ -1,5 +1,5 @@
 # Ghost Mode. Usage: make -f Makefile.ghost <target>
-VENV ?= $(HOME)/venv
+VENV ?= $(CURDIR)/.venv
 PY   ?= $(VENV)/bin/python
 PORT ?= 8000
 

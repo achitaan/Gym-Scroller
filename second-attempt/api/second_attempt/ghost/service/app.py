@@ -40,6 +40,14 @@ MAX_POINTS, MAX_REPS, MAX_SPANS, MAX_ID = 2000, 200, 200, 200
 Part = tuple[Row, GhostTrack, MotionSeries, GhostRep]
 
 
+def _is_quad(q: list[tuple[float, float]]) -> bool:
+    """Convex, clockwise on screen, and every corner spans a triangle of at least 50 square pixels."""
+    corners = [(q[i - 1], q[i], q[(i + 1) % 4]) for i in range(4)]
+    return all(
+        (b[0] - a[0]) * (d[1] - b[1]) - (b[1] - a[1]) * (d[0] - b[0]) >= 100 for a, b, d in corners
+    )
+
+
 class Pipeline:
     """The computing modules. Tests substitute a fake."""
 
@@ -322,6 +330,8 @@ class GhostService:
             raise bad("A hidden-bar span must start before it ends and lie inside the video.")
         if c.quad is not None and not all(inside(x, y) for x, y in c.quad):
             raise bad("The marked rectangle must lie inside the picture.")
+        if c.quad is not None and not _is_quad(c.quad):
+            raise bad("Mark the four corners in order: top left, top right, bottom right, bottom left.")
         if c.quad is not None and (
             c.quad_size_m is None or not 0 < min(c.quad_size_m) <= max(c.quad_size_m) <= 20
         ):

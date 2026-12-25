@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa: E501 (report sentences)
 """Ghost Mode evaluation. Run from anywhere:
 
     python eval/ghost/run_eval.py --quick            # few seeds, few clips, a few minutes

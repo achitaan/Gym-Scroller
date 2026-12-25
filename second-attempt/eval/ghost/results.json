@@ -377,9 +377,210 @@
    },
    "seconds": 41.3,
    "load_end": 9.1
+  },
+  "kinematics": {
+   "mode": "full",
+   "at": "2026-12-25 06:57 UTC",
+   "load_start": 9.1,
+   "data": {
+    "noise 0.3 px": {
+     "rmse_mps": {
+      "value": 0.00708,
+      "lo": 0.00674,
+      "hi": 0.00745,
+      "n": 120
+     },
+     "bias_mps": {
+      "value": 3e-05,
+      "lo": -1e-05,
+      "hi": 8e-05,
+      "n": 120
+     },
+     "peak_velocity_bias_pct": {
+      "value": 0.23852,
+      "lo": 0.03461,
+      "hi": 0.4529,
+      "n": 120
+     },
+     "within_1_sigma": {
+      "value": 0.75195,
+      "lo": 0.74113,
+      "hi": 0.76193,
+      "n": 120
+     },
+     "within_2_sigma": {
+      "value": 0.96238,
+      "lo": 0.95884,
+      "hi": 0.96569,
+      "n": 120
+     }
+    },
+    "noise 1 px": {
+     "rmse_mps": {
+      "value": 0.01346,
+      "lo": 0.0127,
+      "hi": 0.01429,
+      "n": 120
+     },
+     "bias_mps": {
+      "value": 6e-05,
+      "lo": -5e-05,
+      "hi": 0.00019,
+      "n": 120
+     },
+     "peak_velocity_bias_pct": {
+      "value": 0.20628,
+      "lo": -0.26421,
+      "hi": 0.70388,
+      "n": 120
+     },
+     "within_1_sigma": {
+      "value": 0.7266,
+      "lo": 0.715,
+      "hi": 0.73952,
+      "n": 120
+     },
+     "within_2_sigma": {
+      "value": 0.95232,
+      "lo": 0.94663,
+      "hi": 0.95779,
+      "n": 120
+     }
+    },
+    "noise 2 px": {
+     "rmse_mps": {
+      "value": 0.01943,
+      "lo": 0.0184,
+      "hi": 0.02054,
+      "n": 120
+     },
+     "bias_mps": {
+      "value": 8e-05,
+      "lo": -0.00012,
+      "hi": 0.00029,
+      "n": 120
+     },
+     "peak_velocity_bias_pct": {
+      "value": 0.15329,
+      "lo": -0.53786,
+      "hi": 0.86075,
+      "n": 120
+     },
+     "within_1_sigma": {
+      "value": 0.70268,
+      "lo": 0.68892,
+      "hi": 0.71588,
+      "n": 120
+     },
+     "within_2_sigma": {
+      "value": 0.94519,
+      "lo": 0.93855,
+      "hi": 0.95205,
+      "n": 120
+     }
+    },
+    "1 px, 60 fps": {
+     "rmse_mps": {
+      "value": 0.01119,
+      "lo": 0.0107,
+      "hi": 0.01175,
+      "n": 120
+     },
+     "bias_mps": {
+      "value": 3e-05,
+      "lo": -7e-05,
+      "hi": 0.00013,
+      "n": 120
+     },
+     "peak_velocity_bias_pct": {
+      "value": 0.15886,
+      "lo": -0.18572,
+      "hi": 0.49976,
+      "n": 120
+     },
+     "within_1_sigma": {
+      "value": 0.7418,
+      "lo": 0.72839,
+      "hi": 0.7544,
+      "n": 120
+     },
+     "within_2_sigma": {
+      "value": 0.95666,
+      "lo": 0.95278,
+      "hi": 0.96012,
+      "n": 120
+     }
+    },
+    "1 px, vfr": {
+     "rmse_mps": {
+      "value": 0.01299,
+      "lo": 0.01233,
+      "hi": 0.01363,
+      "n": 120
+     },
+     "bias_mps": {
+      "value": -3e-05,
+      "lo": -0.00017,
+      "hi": 0.0001,
+      "n": 120
+     },
+     "peak_velocity_bias_pct": {
+      "value": -0.00574,
+      "lo": -0.41265,
+      "hi": 0.3706,
+      "n": 120
+     },
+     "within_1_sigma": {
+      "value": 0.74412,
+      "lo": 0.73513,
+      "hi": 0.75378,
+      "n": 120
+     },
+     "within_2_sigma": {
+      "value": 0.95506,
+      "lo": 0.95101,
+      "hi": 0.95894,
+      "n": 120
+     }
+    },
+    "1 px, 0.4 s occlusion": {
+     "rmse_mps": {
+      "value": 0.01392,
+      "lo": 0.01319,
+      "hi": 0.01472,
+      "n": 120
+     },
+     "bias_mps": {
+      "value": -0.00012,
+      "lo": -0.00031,
+      "hi": 5e-05,
+      "n": 120
+     },
+     "peak_velocity_bias_pct": {
+      "value": -0.54654,
+      "lo": -1.09026,
+      "hi": -0.00765,
+      "n": 120
+     },
+     "within_1_sigma": {
+      "value": 0.72445,
+      "lo": 0.71188,
+      "hi": 0.73879,
+      "n": 120
+     },
+     "within_2_sigma": {
+      "value": 0.95117,
+      "lo": 0.9462,
+      "hi": 0.95658,
+      "n": 120
+     }
+    }
+   },
+   "seconds": 42.0,
+   "load_end": 7.3
   }
  },
- "generated": "2026-12-25 06:57 UTC",
+ "generated": "2026-12-25 06:58 UTC",
  "mode": "full",
  "machine": "x86_64, 4 cores, Python 3.13.18"
 }

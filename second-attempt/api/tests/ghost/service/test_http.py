@@ -174,6 +174,8 @@ def test_newer_corrections_win_over_running_job(env, clip):
         {"points": [{"i": 0, "x": 99999, "y": 0}]},
         {"lost_spans": [[5, 2]]},
         {"quad": [[0, 0], [1, 0], [1, 1], [0, 1]]},
+        {"quad": [[1, 1], [20, 20], [40, 40], [60, 60]], "quad_size_m": [1, 1]},  # on one line
+        {"quad": [[1, 1], [60, 60], [60, 1], [1, 60]], "quad_size_m": [1, 1]},  # crossed
         {"plate_diameter_m": 3},
         {"reps": [{"start_s": 0, "end_s": 1, "concentric": {"start_s": 0.5, "end_s": 1.4}}]},
         {

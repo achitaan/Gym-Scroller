@@ -1,6 +1,6 @@
 # Ghost Mode evaluation
 
-Generated 2026-12-25 06:57 UTC on x86_64, 4 cores, Python 3.13.18 (full). Written by `run_eval.py`.
+Generated 2026-12-25 06:58 UTC on x86_64, 4 cores, Python 3.13.18 (full). Written by `run_eval.py`.
 
 Brackets are 95 % bootstrap intervals (whole clips or trials are resampled, not frames). With few clips they are rough. Synthetic results show what the code does under known conditions. They do not show how it does in a gym: that is the real section, which is small.
 
@@ -18,7 +18,16 @@ Not run.
 
 ## Synthetic trajectories: velocity
 
-Not run.
+Started 2026-12-25 06:57 UTC, took 42 s, full run. Load average on 4 cores: 9.1 at the start, 7.3 at the end. Above 4, other jobs were competing and the runtimes are too high.
+
+| condition | RMSE m/s | bias m/s | peak velocity bias % | inside 1 sigma (ideal 68 %) | inside 2 sigma (ideal 95 %) |
+|---|---|---|---|---|---|
+| noise 0.3 px | 0.0071 [0.0067, 0.0075] | 0.0000 [-0.0000, 0.0001] | 0.2 [0.0, 0.5] | 75 % [74, 76] | 96 % [96, 97] |
+| noise 1 px | 0.0135 [0.0127, 0.0143] | 0.0001 [-0.0001, 0.0002] | 0.2 [-0.3, 0.7] | 73 % [72, 74] | 95 % [95, 96] |
+| noise 2 px | 0.0194 [0.0184, 0.0205] | 0.0001 [-0.0001, 0.0003] | 0.2 [-0.5, 0.9] | 70 % [69, 72] | 95 % [94, 95] |
+| 1 px, 60 fps | 0.0112 [0.0107, 0.0118] | 0.0000 [-0.0001, 0.0001] | 0.2 [-0.2, 0.5] | 74 % [73, 75] | 96 % [95, 96] |
+| 1 px, vfr | 0.0130 [0.0123, 0.0136] | -0.0000 [-0.0002, 0.0001] | -0.0 [-0.4, 0.4] | 74 % [74, 75] | 96 % [95, 96] |
+| 1 px, 0.4 s occlusion | 0.0139 [0.0132, 0.0147] | -0.0001 [-0.0003, 0.0001] | -0.5 [-1.1, -0.0] | 72 % [71, 74] | 95 % [95, 96] |
 
 ## Synthetic trajectories: reps
 
