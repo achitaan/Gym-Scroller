@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     model_dir: str = "../models"
     web_dist: str = "../web/dist"
     max_upload_mb: int = 200
+    # AI apps that may receive data derived from Hevy, once the user agrees. Hevy's developer terms (clause 5) ask
+    # that the provider does not reuse it. Add "chatgpt" only after Hevy has approved that.
+    ai_training_apps: str = "claude"
     trusted_proxies: int = 1                       # reverse proxies in front of this server, for the client address
 
     @field_validator("database_url")
@@ -57,6 +60,15 @@ class Settings(BaseSettings):
     @property
     def redirect_uri(self) -> str:
         return f"{self.public_url.rstrip('/')}/api/auth/hevy/callback"
+
+    @property
+    def mcp_url(self) -> str:
+        """The address users paste into Claude or ChatGPT, and the OAuth resource every AI token is bound to."""
+        return f"{self.public_url.rstrip('/')}/mcp"
+
+    @property
+    def ai_training_kinds(self) -> list[str]:
+        return [kind for kind in ("claude", "chatgpt", "other") if kind in self.ai_training_apps.lower().split(",")]
 
     @property
     def token_keys(self) -> list[str]:

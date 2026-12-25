@@ -53,6 +53,11 @@ export type SetType = "normal" | "warmup" | "dropset" | "failure";
 export type UnitSystem = "metric" | "imperial";
 
 export interface Contracts {
+  AiConnection?: AiConnection;
+  AiDecision?: AiDecision;
+  AiOverview?: AiOverview;
+  AiRedirect?: AiRedirect;
+  AiRequest?: AiRequest;
   AnalyseRequest?: AnalyseRequest;
   ApiError?: ApiError;
   Attempt?: Attempt;
@@ -61,6 +66,7 @@ export interface Contracts {
   BodyWeight?: BodyWeight;
   Calibration?: Calibration;
   CoachBrief?: CoachBrief;
+  CoachNote?: CoachNote;
   E1RMPoint?: E1RMPoint;
   Evidence?: Evidence;
   ExerciseTemplate?: ExerciseTemplate;
@@ -108,6 +114,101 @@ export interface Contracts {
   UnitSystem?: UnitSystem;
   VideoMeta?: VideoMeta;
   Workout?: Workout;
+}
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "AiConnection".
+ */
+export interface AiConnection {
+  id: string;
+  app_name: string;
+  kind: "claude" | "chatgpt" | "other";
+  returns_to: string;
+  shares_training: boolean;
+  created_at: string;
+  last_used_at?: string | null;
+}
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "AiDecision".
+ */
+export interface AiDecision {
+  share_training?: boolean;
+}
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "AiOverview".
+ */
+export interface AiOverview {
+  server_url: string;
+  reachable: boolean;
+  connections: AiConnection[];
+  notes: CoachNote[];
+  training_kinds: ("claude" | "chatgpt" | "other")[];
+}
+/**
+ * Words by the user's AI app. The evidence is read from the user's data by this server, never copied from the AI.
+ *
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "CoachNote".
+ */
+export interface CoachNote {
+  id: string;
+  created_at: string;
+  author: string;
+  author_kind: "claude" | "chatgpt" | "other";
+  title: string;
+  body: string;
+  evidence: Evidence[];
+  lift?: Lift | null;
+  analysis_id?: string | null;
+  experiment_id?: string | null;
+  is_demo?: boolean;
+}
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "Evidence".
+ */
+export interface Evidence {
+  text: string;
+  source: "video" | "hevy" | "model";
+  ref?: string | null;
+  value?: Measure | null;
+}
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "Measure".
+ */
+export interface Measure {
+  value: number | null;
+  unit: string;
+  sigma?: number | null;
+  confidence?: number;
+  basis?: "measured" | "estimated" | "logged" | "unavailable";
+  reason?: string | null;
+}
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "AiRedirect".
+ */
+export interface AiRedirect {
+  redirect_to: string;
+}
+/**
+ * An AI app asks to be connected. What the consent page shows.
+ *
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "AiRequest".
+ */
+export interface AiRequest {
+  id: string;
+  app_name: string;
+  kind: "claude" | "chatgpt" | "other";
+  returns_to: string;
+  on_this_computer: boolean;
+  asks_training: boolean;
+  training_blocked?: string | null;
+  expires_at: string;
 }
 /**
  * This interface was referenced by `Contracts`'s JSON-Schema
@@ -258,28 +359,6 @@ export interface Recommendation {
 }
 /**
  * This interface was referenced by `Contracts`'s JSON-Schema
- * via the `definition` "Evidence".
- */
-export interface Evidence {
-  text: string;
-  source: "video" | "hevy" | "model";
-  ref?: string | null;
-  value?: Measure | null;
-}
-/**
- * This interface was referenced by `Contracts`'s JSON-Schema
- * via the `definition` "Measure".
- */
-export interface Measure {
-  value: number | null;
-  unit: string;
-  sigma?: number | null;
-  confidence?: number;
-  basis?: "measured" | "estimated" | "logged" | "unavailable";
-  reason?: string | null;
-}
-/**
- * This interface was referenced by `Contracts`'s JSON-Schema
  * via the `definition` "Experiment".
  */
 export interface Experiment {
@@ -305,6 +384,7 @@ export interface Experiment {
   source_analysis_id?: string | null;
   is_demo?: boolean;
   created_at: string;
+  suggested_by?: string | null;
 }
 /**
  * This interface was referenced by `Contracts`'s JSON-Schema
@@ -612,6 +692,7 @@ export interface RoutineProposal {
   is_demo?: boolean;
   created_at: string;
   experiment_id?: string | null;
+  suggested_by?: string | null;
 }
 /**
  * This interface was referenced by `Contracts`'s JSON-Schema

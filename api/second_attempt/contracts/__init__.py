@@ -440,6 +440,7 @@ class RoutineProposal(Contract):
     is_demo: bool = False
     created_at: datetime
     experiment_id: str | None = None
+    suggested_by: str | None = None       # the AI app that suggested it; None when the user or the rules did
 
 
 class Experiment(Contract):
@@ -465,6 +466,7 @@ class Experiment(Contract):
     source_analysis_id: str | None = None
     is_demo: bool = False
     created_at: datetime
+    suggested_by: str | None = None       # as in RoutineProposal
 
 
 class Attempt(Contract):
@@ -534,6 +536,63 @@ class Session(Contract):
     last_sync_at: datetime | None = None
     workout_count: int = 0
     csrf_token: str | None = None
+
+
+# ---------- the user's own Claude or ChatGPT ----------
+AiKind = Literal["claude", "chatgpt", "other"]     # from where the sign-in returns to, never from the name an app gives
+
+
+class AiRequest(Contract):
+    """An AI app asks to be connected. What the consent page shows."""
+    id: str
+    app_name: str                         # chosen by the app itself, so not proof of anything
+    kind: AiKind
+    returns_to: str                       # host the browser goes to after the decision
+    on_this_computer: bool                # returns to localhost: some program on the user's own machine
+    asks_training: bool                   # False when the app asked for filmed sets only
+    training_blocked: str | None = None   # why training data cannot be shared with this app; None when it can
+    expires_at: datetime
+
+
+class AiDecision(Contract):
+    share_training: bool = False
+
+
+class AiRedirect(Contract):
+    redirect_to: str
+
+
+class AiConnection(Contract):
+    id: str
+    app_name: str
+    kind: AiKind
+    returns_to: str
+    shares_training: bool
+    created_at: datetime
+    last_used_at: datetime | None = None
+
+
+class CoachNote(Contract):
+    """Words by the user's AI app. The evidence is read from the user's own data, never copied from the AI."""
+    id: str
+    created_at: datetime
+    author: str                           # app_name of the connection that wrote it
+    author_kind: AiKind
+    title: str
+    body: str
+    evidence: list[Evidence]
+    lift: Lift | None = None
+    analysis_id: str | None = None
+    experiment_id: str | None = None
+    is_demo: bool = False
+
+
+class AiOverview(Contract):
+    server_url: str                       # what the user pastes into Claude or ChatGPT
+    reachable: bool                       # False on http or localhost: Claude and ChatGPT cannot reach this server
+    connections: list[AiConnection]
+    notes: list[CoachNote]                # newest first
+    training_kinds: list[AiKind]          # apps that may receive training data on this account
 
 
 class SyncResult(Contract):

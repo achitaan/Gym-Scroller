@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..contracts import (
     BodyWeight,
+    CoachNote,
     ExerciseTemplate,
     Experiment,
     Lift,
@@ -25,6 +26,7 @@ from .models import (
     Base,
     BodyWeightRow,
     BrowserSession,
+    CoachNoteRow,
     ExperimentRow,
     ProposalRow,
     RoutineRow,
@@ -154,6 +156,16 @@ class Repo:
     async def save_proposal(self, proposal: RoutineProposal) -> None:
         await self._save_dated(ProposalRow, proposal)
 
+    # ---------- notes by the user's AI app ----------
+    async def notes(self) -> list[CoachNote]:
+        return [CoachNote.model_validate(doc) for doc in await self._newest(CoachNoteRow)]
+
+    async def save_note(self, note: CoachNote) -> None:
+        await self._save_dated(CoachNoteRow, note)
+
+    async def delete_note(self, note_id: str) -> bool:
+        return await self._delete(CoachNoteRow, note_id)
+
     # ---------- helpers ----------
     async def _row(self, table: type[Base], row_id: str) -> Any | None:
         return await self.db.get(table, (self.user_id, row_id), populate_existing=True)
@@ -162,7 +174,7 @@ class Repo:
         return (await self.db.scalars(select(table.doc).where(table.user_id == self.user_id)
                                       .order_by(table.created_at.desc(), table.id))).all()
 
-    async def _save_dated(self, table: type[Base], item: Experiment | RoutineProposal) -> None:
+    async def _save_dated(self, table: type[Base], item: Experiment | RoutineProposal | CoachNote) -> None:
         await self._upsert(table, [{"id": item.id, "created_at": item.created_at, "doc": item.model_dump(mode="json")}])
 
     async def _clear(self, table: Any) -> None:

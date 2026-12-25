@@ -119,5 +119,57 @@ class ProposalRow(Base):
     doc: Mapped[dict[str, Any]]
 
 
+class CoachNoteRow(Base):
+    __tablename__ = "coach_notes"
+    user_id: Mapped[str] = _user_fk()
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    created_at: Mapped[datetime]
+    doc: Mapped[dict[str, Any]]
+
+
+# ---------- AI apps connected by the user: we are the authorization server here, not the client ----------
+class AiClientRow(Base):
+    """An app that registered itself. Belongs to no user and holds no user data."""
+    __tablename__ = "ai_clients"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    doc: Mapped[str] = mapped_column(Text)                               # Fernet ciphertext: it includes the secret
+    created_at: Mapped[datetime] = mapped_column(index=True)
+
+
+class AiRequestRow(Base):
+    """Waiting for the user's decision. Not tied to a user until somebody signed in decides."""
+    __tablename__ = "ai_requests"
+    id_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    client_id: Mapped[str] = mapped_column(String(64), ForeignKey("ai_clients.id", ondelete="CASCADE"), index=True)
+    doc: Mapped[dict[str, Any]]
+    expires_at: Mapped[datetime] = mapped_column(index=True)
+
+
+class AiConnectionRow(Base):
+    __tablename__ = "ai_connections"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    client_id: Mapped[str] = mapped_column(String(64), ForeignKey("ai_clients.id", ondelete="CASCADE"), index=True)
+    app_name: Mapped[str] = mapped_column(String(80))
+    kind: Mapped[str] = mapped_column(String(16))
+    returns_to: Mapped[str] = mapped_column(String(255))
+    shares_training: Mapped[bool] = mapped_column(Boolean)
+    created_at: Mapped[datetime]
+    last_used_at: Mapped[datetime | None]
+
+
+class AiTokenRow(Base):
+    """Authorization codes, access tokens and refresh tokens, as keyed hashes."""
+    __tablename__ = "ai_tokens"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    connection_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("ai_connections.id", ondelete="CASCADE"), index=True)
+    purpose: Mapped[str] = mapped_column(String(8))                      # code | access | refresh
+    doc: Mapped[dict[str, Any]]                                          # what a code must be redeemed with
+    expires_at: Mapped[datetime] = mapped_column(index=True)
+    used_at: Mapped[datetime | None]
+
+
 USER_TABLES = [OAuthToken, BrowserSession, WorkoutRow, TemplateRow, RoutineRow, BodyWeightRow, AnalysisRow,
-               ExperimentRow, ProposalRow]
+               ExperimentRow, ProposalRow, CoachNoteRow, AiConnectionRow, AiTokenRow]
