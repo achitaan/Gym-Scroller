@@ -244,7 +244,8 @@ class SetMetrics(Contract):
 
 
 class QualityIssue(Contract):
-    code: str                             # short_clip | low_coverage | no_scale | scale_implausible | camera_motion | off_axis | no_pose | no_reps
+    # short_clip | low_coverage | no_scale | scale_implausible | camera_motion | off_axis | no_pose | no_reps
+    code: str
     severity: Literal["info", "warn", "blocking"]
     message: str                          # user-readable, says how to fix it
 

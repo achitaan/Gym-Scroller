@@ -1,0 +1,1168 @@
+{
+ "config": {
+  "seed": 20261225,
+  "sets_per_lift": 40,
+  "clips_per_scene": 1,
+  "python": "3.13.18",
+  "packages": {
+   "numpy": "2.5.5",
+   "scipy": "1.18.1",
+   "opencv-python-headless": "5.1.0.95",
+   "onnxruntime": "1.32.0"
+  }
+ },
+ "numeric": {
+  "baseline": {
+   "sets": 120,
+   "true_reps": 405,
+   "rep_count_exact": 1.0,
+   "reps_found": 1.0,
+   "reps_invented": 0,
+   "outcomes": {
+    "completed -> completed": 359,
+    "failed -> failed": 43,
+    "failed -> uncertain": 3
+   },
+   "misses_called_failed": 0.93478,
+   "makes_called_failed": 0.0,
+   "mean_velocity": {
+    "n": 405,
+    "mae": 0.01277,
+    "bias": 0.00638,
+    "p95": 0.03029,
+    "within_2_sigma": 0.96049,
+    "median_sigma": 0.01925
+   },
+   "mean_velocity_not_reported": 0,
+   "rom": {
+    "n": 405,
+    "mae": 0.00852,
+    "bias": 0.00047,
+    "p95": 0.02108,
+    "within_2_sigma": 0.94815,
+    "median_sigma": 0.01124
+   },
+   "sticking_height": {
+    "n": 334,
+    "mae": 2.01652,
+    "bias": -0.38592,
+    "p95": 5.10362,
+    "within_2_sigma": 0.95509,
+    "median_sigma": 2.4079
+   },
+   "sticking_height_not_reported": 0.16915
+  },
+  "noise 0 px": {
+   "sets": 120,
+   "true_reps": 420,
+   "rep_count_exact": 1.0,
+   "reps_found": 1.0,
+   "reps_invented": 0,
+   "outcomes": {
+    "completed -> completed": 371,
+    "failed -> failed": 45,
+    "failed -> uncertain": 4
+   },
+   "misses_called_failed": 0.91837,
+   "makes_called_failed": 0.0,
+   "mean_velocity": {
+    "n": 420,
+    "mae": 0.0097,
+    "bias": 0.00486,
+    "p95": 0.02556,
+    "within_2_sigma": 0.99524,
+    "median_sigma": 0.01603
+   },
+   "mean_velocity_not_reported": 0,
+   "rom": {
+    "n": 420,
+    "mae": 0.00693,
+    "bias": -0.00066,
+    "p95": 0.02001,
+    "within_2_sigma": 0.95238,
+    "median_sigma": 0.01092
+   },
+   "sticking_height": {
+    "n": 360,
+    "mae": 0.58718,
+    "bias": -0.08296,
+    "p95": 1.73072,
+    "within_2_sigma": 1.0,
+    "median_sigma": 2.12436
+   },
+   "sticking_height_not_reported": 0.14286
+  },
+  "noise 2 px": {
+   "sets": 120,
+   "true_reps": 423,
+   "rep_count_exact": 1.0,
+   "reps_found": 1.0,
+   "reps_invented": 0,
+   "outcomes": {
+    "completed -> completed": 375,
+    "failed -> failed": 47,
+    "failed -> uncertain": 1
+   },
+   "misses_called_failed": 0.97917,
+   "makes_called_failed": 0.0,
+   "mean_velocity": {
+    "n": 423,
+    "mae": 0.01733,
+    "bias": 0.0102,
+    "p95": 0.03871,
+    "within_2_sigma": 0.89125,
+    "median_sigma": 0.02096
+   },
+   "mean_velocity_not_reported": 0,
+   "rom": {
+    "n": 423,
+    "mae": 0.00829,
+    "bias": -0.00045,
+    "p95": 0.01962,
+    "within_2_sigma": 0.95981,
+    "median_sigma": 0.01148
+   },
+   "sticking_height": {
+    "n": 314,
+    "mae": 4.30106,
+    "bias": -1.84699,
+    "p95": 17.42247,
+    "within_2_sigma": 0.79299,
+    "median_sigma": 2.24281
+   },
+   "sticking_height_not_reported": 0.247
+  },
+  "noise 4 px": {
+   "sets": 120,
+   "true_reps": 427,
+   "rep_count_exact": 1.0,
+   "reps_found": 1.0,
+   "reps_invented": 0,
+   "outcomes": {
+    "completed -> completed": 386,
+    "failed -> failed": 39,
+    "failed -> uncertain": 2
+   },
+   "misses_called_failed": 0.95122,
+   "makes_called_failed": 0.0,
+   "mean_velocity": {
+    "n": 427,
+    "mae": 0.02889,
+    "bias": 0.01699,
+    "p95": 0.06138,
+    "within_2_sigma": 0.76112,
+    "median_sigma": 0.0277
+   },
+   "mean_velocity_not_reported": 0,
+   "rom": {
+    "n": 427,
+    "mae": 0.01176,
+    "bias": -0.00216,
+    "p95": 0.03092,
+    "within_2_sigma": 0.90632,
+    "median_sigma": 0.01319
+   },
+   "sticking_height": {
+    "n": 271,
+    "mae": 8.71366,
+    "bias": -3.05401,
+    "p95": 38.26717,
+    "within_2_sigma": 0.61624,
+    "median_sigma": 2.24273
+   },
+   "sticking_height_not_reported": 0.35782
+  },
+  "noise 8 px": {
+   "sets": 120,
+   "true_reps": 410,
+   "rep_count_exact": 0.78333,
+   "reps_found": 0.99268,
+   "reps_invented": 42,
+   "outcomes": {
+    "completed -> completed": 362,
+    "completed -> not found": 3,
+    "failed -> completed": 1,
+    "failed -> failed": 39,
+    "failed -> uncertain": 5
+   },
+   "misses_called_failed": 0.86667,
+   "makes_called_failed": 0.0,
+   "mean_velocity": {
+    "n": 407,
+    "mae": 0.04912,
+    "bias": 0.01282,
+    "p95": 0.1075,
+    "within_2_sigma": 0.64619,
+    "median_sigma": 0.02965
+   },
+   "mean_velocity_not_reported": 0,
+   "rom": {
+    "n": 407,
+    "mae": 0.01876,
+    "bias": 0.00404,
+    "p95": 0.04211,
+    "within_2_sigma": 0.89435,
+    "median_sigma": 0.01888
+   },
+   "sticking_height": {
+    "n": 276,
+    "mae": 17.38916,
+    "bias": -3.3431,
+    "p95": 55.7454,
+    "within_2_sigma": 0.40217,
+    "median_sigma": 2.6238
+   },
+   "sticking_height_not_reported": 0.32187
+  },
+  "15 fps": {
+   "sets": 120,
+   "true_reps": 440,
+   "rep_count_exact": 1.0,
+   "reps_found": 1.0,
+   "reps_invented": 0,
+   "outcomes": {
+    "completed -> completed": 394,
+    "failed -> failed": 45,
+    "failed -> uncertain": 1
+   },
+   "misses_called_failed": 0.97826,
+   "makes_called_failed": 0.0,
+   "mean_velocity": {
+    "n": 440,
+    "mae": 0.01566,
+    "bias": -0.00727,
+    "p95": 0.04458,
+    "within_2_sigma": 0.99091,
+    "median_sigma": 0.02683
+   },
+   "mean_velocity_not_reported": 0,
+   "rom": {
+    "n": 440,
+    "mae": 0.00761,
+    "bias": -0.0006,
+    "p95": 0.01876,
+    "within_2_sigma": 0.96818,
+    "median_sigma": 0.01121
+   },
+   "sticking_height": {
+    "n": 296,
+    "mae": 1.81197,
+    "bias": -0.11253,
+    "p95": 5.24487,
+    "within_2_sigma": 0.99324,
+    "median_sigma": 3.97688
+   },
+   "sticking_height_not_reported": 0.31954
+  },
+  "60 fps": {
+   "sets": 120,
+   "true_reps": 429,
+   "rep_count_exact": 1.0,
+   "reps_found": 1.0,
+   "reps_invented": 0,
+   "outcomes": {
+    "completed -> completed": 386,
+    "failed -> failed": 41,
+    "failed -> uncertain": 2
+   },
+   "misses_called_failed": 0.95349,
+   "makes_called_failed": 0.0,
+   "mean_velocity": {
+    "n": 429,
+    "mae": 0.01304,
+    "bias": 0.01129,
+    "p95": 0.02851,
+    "within_2_sigma": 0.91841,
+    "median_sigma": 0.01429
+   },
+   "mean_velocity_not_reported": 0,
+   "rom": {
+    "n": 429,
+    "mae": 0.00781,
+    "bias": 0.00035,
+    "p95": 0.02108,
+    "within_2_sigma": 0.94639,
+    "median_sigma": 0.01097
+   },
+   "sticking_height": {
+    "n": 387,
+    "mae": 1.59056,
+    "bias": -0.19657,
+    "p95": 4.41345,
+    "within_2_sigma": 0.89922,
+    "median_sigma": 1.79559
+   },
+   "sticking_height_not_reported": 0.09368
+  },
+  "one 0.2 s gap": {
+   "sets": 120,
+   "true_reps": 398,
+   "rep_count_exact": 1.0,
+   "reps_found": 1.0,
+   "reps_invented": 0,
+   "outcomes": {
+    "completed -> completed": 343,
+    "failed -> failed": 49,
+    "failed -> uncertain": 6
+   },
+   "misses_called_failed": 0.89091,
+   "makes_called_failed": 0.0,
+   "mean_velocity": {
+    "n": 398,
+    "mae": 0.01374,
+    "bias": 0.00697,
+    "p95": 0.0317,
+    "within_2_sigma": 0.94221,
+    "median_sigma": 0.01902
+   },
+   "mean_velocity_not_reported": 0,
+   "rom": {
+    "n": 398,
+    "mae": 0.0082,
+    "bias": 0.00115,
+    "p95": 0.02211,
+    "within_2_sigma": 0.94472,
+    "median_sigma": 0.01094
+   },
+   "sticking_height": {
+    "n": 324,
+    "mae": 2.93552,
+    "bias": -0.56002,
+    "p95": 11.06279,
+    "within_2_sigma": 0.91358,
+    "median_sigma": 2.29022
+   },
+   "sticking_height_not_reported": 0.18593
+  },
+  "one 0.5 s gap": {
+   "sets": 120,
+   "true_reps": 451,
+   "rep_count_exact": 0.68333,
+   "reps_found": 0.91574,
+   "reps_invented": 0,
+   "outcomes": {
+    "completed -> completed": 311,
+    "completed -> failed": 2,
+    "completed -> not found": 33,
+    "completed -> uncertain": 51,
+    "failed -> completed": 1,
+    "failed -> failed": 33,
+    "failed -> not found": 5,
+    "failed -> uncertain": 15
+   },
+   "misses_called_failed": 0.61111,
+   "makes_called_failed": 0.00504,
+   "mean_velocity": {
+    "n": 349,
+    "mae": 0.01463,
+    "bias": 0.00555,
+    "p95": 0.03622,
+    "within_2_sigma": 0.94556,
+    "median_sigma": 0.01852
+   },
+   "mean_velocity_not_reported": 64,
+   "rom": {
+    "n": 349,
+    "mae": 0.01248,
+    "bias": -0.00534,
+    "p95": 0.03298,
+    "within_2_sigma": 0.9255,
+    "median_sigma": 0.01114
+   },
+   "sticking_height": {
+    "n": 292,
+    "mae": 2.65939,
+    "bias": -0.70927,
+    "p95": 9.28839,
+    "within_2_sigma": 0.93836,
+    "median_sigma": 2.43749
+   },
+   "sticking_height_not_reported": 0.29126
+  },
+  "one 1.0 s gap": {
+   "sets": 120,
+   "true_reps": 424,
+   "rep_count_exact": 0.35,
+   "reps_found": 0.81604,
+   "reps_invented": 0,
+   "outcomes": {
+    "completed -> completed": 280,
+    "completed -> not found": 61,
+    "completed -> uncertain": 37,
+    "failed -> failed": 23,
+    "failed -> not found": 17,
+    "failed -> uncertain": 6
+   },
+   "misses_called_failed": 0.5,
+   "makes_called_failed": 0.0,
+   "mean_velocity": {
+    "n": 304,
+    "mae": 0.01217,
+    "bias": 0.0061,
+    "p95": 0.02752,
+    "within_2_sigma": 0.95395,
+    "median_sigma": 0.01706
+   },
+   "mean_velocity_not_reported": 42,
+   "rom": {
+    "n": 304,
+    "mae": 0.00775,
+    "bias": -0.00133,
+    "p95": 0.02037,
+    "within_2_sigma": 0.95724,
+    "median_sigma": 0.01103
+   },
+   "sticking_height": {
+    "n": 246,
+    "mae": 1.9636,
+    "bias": -0.18907,
+    "p95": 5.5799,
+    "within_2_sigma": 0.9187,
+    "median_sigma": 2.18942
+   },
+   "sticking_height_not_reported": 0.28902
+  },
+  "walkout and rerack": {
+   "sets": 120,
+   "true_reps": 401,
+   "rep_count_exact": 1.0,
+   "reps_found": 1.0,
+   "reps_invented": 0,
+   "outcomes": {
+    "completed -> completed": 351,
+    "failed -> failed": 48,
+    "failed -> uncertain": 2
+   },
+   "misses_called_failed": 0.96,
+   "makes_called_failed": 0.0,
+   "mean_velocity": {
+    "n": 401,
+    "mae": 0.01179,
+    "bias": 0.00462,
+    "p95": 0.02715,
+    "within_2_sigma": 0.97007,
+    "median_sigma": 0.01899
+   },
+   "mean_velocity_not_reported": 0,
+   "rom": {
+    "n": 401,
+    "mae": 0.00791,
+    "bias": -0.00137,
+    "p95": 0.01938,
+    "within_2_sigma": 0.95511,
+    "median_sigma": 0.01105
+   },
+   "sticking_height": {
+    "n": 320,
+    "mae": 1.78535,
+    "bias": -0.04926,
+    "p95": 5.05343,
+    "within_2_sigma": 0.95625,
+    "median_sigma": 2.41582
+   },
+   "sticking_height_not_reported": 0.19192
+  },
+  "camera drifts 20 px": {
+   "sets": 120,
+   "true_reps": 440,
+   "rep_count_exact": 1.0,
+   "reps_found": 1.0,
+   "reps_invented": 0,
+   "outcomes": {
+    "completed -> completed": 392,
+    "failed -> failed": 46,
+    "failed -> uncertain": 2
+   },
+   "misses_called_failed": 0.95833,
+   "makes_called_failed": 0.0,
+   "mean_velocity": {
+    "n": 440,
+    "mae": 0.01225,
+    "bias": 0.00466,
+    "p95": 0.02877,
+    "within_2_sigma": 0.94545,
+    "median_sigma": 0.01687
+   },
+   "mean_velocity_not_reported": 0,
+   "rom": {
+    "n": 440,
+    "mae": 0.00868,
+    "bias": -0.00283,
+    "p95": 0.023,
+    "within_2_sigma": 0.92727,
+    "median_sigma": 0.01108
+   },
+   "sticking_height": {
+    "n": 351,
+    "mae": 1.85505,
+    "bias": 0.17512,
+    "p95": 5.28759,
+    "within_2_sigma": 0.95442,
+    "median_sigma": 2.30124
+   },
+   "sticking_height_not_reported": 0.20227
+  }
+ },
+ "pixels": {
+  "clean": {
+   "clips": [
+    {
+     "frames": 269,
+     "coverage_when_visible": 0.99628,
+     "frames_hidden": 0,
+     "reported_while_hidden": 0,
+     "wrong_object_frames": 0,
+     "centre_rmse_px": 1.03258,
+     "centre_jitter_px": 0.26267,
+     "scale_error_pct": -0.5981,
+     "scale_sigma_pct": 2.25522,
+     "seconds_per_video_second": 5.69188
+    }
+   ],
+   "end_to_end": {
+    "sets": 1,
+    "true_reps": 2,
+    "rep_count_exact": 1.0,
+    "reps_found": 1.0,
+    "reps_invented": 0,
+    "outcomes": {
+     "completed -> completed": 1,
+     "failed -> failed": 1
+    },
+    "misses_called_failed": 1.0,
+    "makes_called_failed": 0.0,
+    "mean_velocity": {
+     "n": 2,
+     "mae": 0.0031,
+     "bias": 0.00097,
+     "p95": 0.00397,
+     "within_2_sigma": 1.0,
+     "median_sigma": 0.01788
+    },
+    "mean_velocity_not_reported": 0,
+    "rom": {
+     "n": 2,
+     "mae": 0.00103,
+     "bias": -0.00068,
+     "p95": 0.00164,
+     "within_2_sigma": 1.0,
+     "median_sigma": 0.00947
+    },
+    "sticking_height": {
+     "n": 2,
+     "mae": 0.86684,
+     "bias": -0.86684,
+     "p95": 1.36899,
+     "within_2_sigma": 1.0,
+     "median_sigma": 2.34282
+    },
+    "sticking_height_not_reported": 0.0
+   }
+  },
+  "60 fps": {
+   "clips": [
+    {
+     "frames": 538,
+     "coverage_when_visible": 1.0,
+     "frames_hidden": 0,
+     "reported_while_hidden": 0,
+     "wrong_object_frames": 0,
+     "centre_rmse_px": 1.23371,
+     "centre_jitter_px": 0.28353,
+     "scale_error_pct": -0.66589,
+     "scale_sigma_pct": 2.25739,
+     "seconds_per_video_second": 5.50384
+    }
+   ],
+   "end_to_end": {
+    "sets": 1,
+    "true_reps": 2,
+    "rep_count_exact": 1.0,
+    "reps_found": 1.0,
+    "reps_invented": 0,
+    "outcomes": {
+     "completed -> completed": 1,
+     "failed -> failed": 1
+    },
+    "misses_called_failed": 1.0,
+    "makes_called_failed": 0.0,
+    "mean_velocity": {
+     "n": 2,
+     "mae": 0.01047,
+     "bias": 0.01047,
+     "p95": 0.0145,
+     "within_2_sigma": 1.0,
+     "median_sigma": 0.01481
+    },
+    "mean_velocity_not_reported": 0,
+    "rom": {
+     "n": 2,
+     "mae": 0.00312,
+     "bias": -0.00312,
+     "p95": 0.00339,
+     "within_2_sigma": 1.0,
+     "median_sigma": 0.00942
+    },
+    "sticking_height": {
+     "n": 2,
+     "mae": 0.36671,
+     "bias": -0.36671,
+     "p95": 0.38373,
+     "within_2_sigma": 1.0,
+     "median_sigma": 1.73715
+    },
+    "sticking_height_not_reported": 0.0
+   }
+  },
+  "black plate": {
+   "clips": [
+    {
+     "frames": 269,
+     "coverage_when_visible": 0.99628,
+     "frames_hidden": 0,
+     "reported_while_hidden": 0,
+     "wrong_object_frames": 0,
+     "centre_rmse_px": 1.63371,
+     "centre_jitter_px": 0.57742,
+     "scale_error_pct": -1.98996,
+     "scale_sigma_pct": 2.25409,
+     "seconds_per_video_second": 5.19985
+    }
+   ],
+   "end_to_end": {
+    "sets": 1,
+    "true_reps": 2,
+    "rep_count_exact": 1.0,
+    "reps_found": 1.0,
+    "reps_invented": 0,
+    "outcomes": {
+     "completed -> completed": 1,
+     "failed -> failed": 1
+    },
+    "misses_called_failed": 1.0,
+    "makes_called_failed": 0.0,
+    "mean_velocity": {
+     "n": 2,
+     "mae": 0.00431,
+     "bias": -0.00431,
+     "p95": 0.00513,
+     "within_2_sigma": 1.0,
+     "median_sigma": 0.01761
+    },
+    "mean_velocity_not_reported": 0,
+    "rom": {
+     "n": 2,
+     "mae": 0.00704,
+     "bias": -0.00704,
+     "p95": 0.00869,
+     "within_2_sigma": 1.0,
+     "median_sigma": 0.00932
+    },
+    "sticking_height": {
+     "n": 2,
+     "mae": 0.84222,
+     "bias": -0.84222,
+     "p95": 1.3466,
+     "within_2_sigma": 1.0,
+     "median_sigma": 2.3421
+    },
+    "sticking_height_not_reported": 0.0
+   }
+  },
+  "dim and noisy": {
+   "clips": [
+    {
+     "frames": 269,
+     "coverage_when_visible": 0.99628,
+     "frames_hidden": 0,
+     "reported_while_hidden": 0,
+     "wrong_object_frames": 0,
+     "centre_rmse_px": 2.43513,
+     "centre_jitter_px": 0.28382,
+     "scale_error_pct": -1.9978,
+     "scale_sigma_pct": 2.28631,
+     "seconds_per_video_second": 2.70199
+    }
+   ],
+   "end_to_end": {
+    "sets": 1,
+    "true_reps": 2,
+    "rep_count_exact": 1.0,
+    "reps_found": 1.0,
+    "reps_invented": 0,
+    "outcomes": {
+     "completed -> completed": 1,
+     "failed -> failed": 1
+    },
+    "misses_called_failed": 1.0,
+    "makes_called_failed": 0.0,
+    "mean_velocity": {
+     "n": 2,
+     "mae": 0.00464,
+     "bias": -0.00464,
+     "p95": 0.0062,
+     "within_2_sigma": 1.0,
+     "median_sigma": 0.01764
+    },
+    "mean_velocity_not_reported": 0,
+    "rom": {
+     "n": 2,
+     "mae": 0.00739,
+     "bias": -0.00739,
+     "p95": 0.00817,
+     "within_2_sigma": 1.0,
+     "median_sigma": 0.00945
+    },
+    "sticking_height": {
+     "n": 2,
+     "mae": 0.98516,
+     "bias": -0.98516,
+     "p95": 1.38364,
+     "within_2_sigma": 1.0,
+     "median_sigma": 2.34277
+    },
+    "sticking_height_not_reported": 0.0
+   }
+  },
+  "heavy compression": {
+   "clips": [
+    {
+     "frames": 269,
+     "coverage_when_visible": 0.99628,
+     "frames_hidden": 0,
+     "reported_while_hidden": 0,
+     "wrong_object_frames": 0,
+     "centre_rmse_px": 1.60952,
+     "centre_jitter_px": 0.2405,
+     "scale_error_pct": -1.0804,
+     "scale_sigma_pct": 2.26817,
+     "seconds_per_video_second": 2.2709
+    }
+   ],
+   "end_to_end": {
+    "sets": 1,
+    "true_reps": 2,
+    "rep_count_exact": 1.0,
+    "reps_found": 1.0,
+    "reps_invented": 0,
+    "outcomes": {
+     "completed -> completed": 1,
+     "failed -> failed": 1
+    },
+    "misses_called_failed": 1.0,
+    "makes_called_failed": 0.0,
+    "mean_velocity": {
+     "n": 2,
+     "mae": 0.00259,
+     "bias": -0.00115,
+     "p95": 0.00362,
+     "within_2_sigma": 1.0,
+     "median_sigma": 0.01779
+    },
+    "mean_velocity_not_reported": 0,
+    "rom": {
+     "n": 2,
+     "mae": 0.00321,
+     "bias": -0.00321,
+     "p95": 0.0035,
+     "within_2_sigma": 1.0,
+     "median_sigma": 0.00947
+    },
+    "sticking_height": {
+     "n": 2,
+     "mae": 0.90888,
+     "bias": -0.90888,
+     "p95": 1.36879,
+     "within_2_sigma": 1.0,
+     "median_sigma": 2.33549
+    },
+    "sticking_height_not_reported": 0.0
+   }
+  },
+  "motion blur 1/30 s": {
+   "clips": [
+    {
+     "frames": 243,
+     "coverage_when_visible": 0.99177,
+     "frames_hidden": 0,
+     "reported_while_hidden": 0,
+     "wrong_object_frames": 0,
+     "centre_rmse_px": 0.97356,
+     "centre_jitter_px": 0.26226,
+     "scale_error_pct": -0.61084,
+     "scale_sigma_pct": 2.25497,
+     "seconds_per_video_second": 2.07347
+    }
+   ],
+   "end_to_end": {
+    "sets": 1,
+    "true_reps": 2,
+    "rep_count_exact": 1.0,
+    "reps_found": 1.0,
+    "reps_invented": 0,
+    "outcomes": {
+     "completed -> completed": 1,
+     "failed -> failed": 1
+    },
+    "misses_called_failed": 1.0,
+    "makes_called_failed": 0.0,
+    "mean_velocity": {
+     "n": 2,
+     "mae": 0.01127,
+     "bias": -0.01127,
+     "p95": 0.01914,
+     "within_2_sigma": 1.0,
+     "median_sigma": 0.03257
+    },
+    "mean_velocity_not_reported": 0,
+    "rom": {
+     "n": 2,
+     "mae": 0.00176,
+     "bias": -0.00176,
+     "p95": 0.0022,
+     "within_2_sigma": 1.0,
+     "median_sigma": 0.00945
+    },
+    "sticking_height": {
+     "n": 2,
+     "mae": 1.62149,
+     "bias": -1.62149,
+     "p95": 2.81787,
+     "within_2_sigma": 1.0,
+     "median_sigma": 3.28358
+    },
+    "sticking_height_not_reported": 0.0
+   }
+  },
+  "shaky hands": {
+   "clips": [
+    {
+     "frames": 269,
+     "coverage_when_visible": 0.99628,
+     "frames_hidden": 0,
+     "reported_while_hidden": 0,
+     "wrong_object_frames": 0,
+     "centre_rmse_px": 0.99996,
+     "centre_jitter_px": 0.24831,
+     "scale_error_pct": -0.47289,
+     "scale_sigma_pct": 2.25578,
+     "seconds_per_video_second": 2.16195
+    }
+   ],
+   "end_to_end": {
+    "sets": 1,
+    "true_reps": 2,
+    "rep_count_exact": 1.0,
+    "reps_found": 1.0,
+    "reps_invented": 0,
+    "outcomes": {
+     "completed -> completed": 1,
+     "failed -> failed": 1
+    },
+    "misses_called_failed": 1.0,
+    "makes_called_failed": 0.0,
+    "mean_velocity": {
+     "n": 2,
+     "mae": 0.02424,
+     "bias": -0.01897,
+     "p95": 0.04132,
+     "within_2_sigma": 0.5,
+     "median_sigma": 0.01564
+    },
+    "mean_velocity_not_reported": 0,
+    "rom": {
+     "n": 2,
+     "mae": 0.01627,
+     "bias": 0.00184,
+     "p95": 0.01792,
+     "within_2_sigma": 0.5,
+     "median_sigma": 0.00954
+    },
+    "sticking_height": {
+     "n": 2,
+     "mae": 1.94983,
+     "bias": -1.94983,
+     "p95": 3.35171,
+     "within_2_sigma": 1.0,
+     "median_sigma": 2.30274
+    },
+    "sticking_height_not_reported": 0.0
+   }
+  },
+  "plate small in shot": {
+   "clips": [
+    {
+     "frames": 269,
+     "coverage_when_visible": 0.99628,
+     "frames_hidden": 0,
+     "reported_while_hidden": 0,
+     "wrong_object_frames": 0,
+     "centre_rmse_px": 1.45528,
+     "centre_jitter_px": 0.2781,
+     "scale_error_pct": -1.83774,
+     "scale_sigma_pct": 2.29552,
+     "seconds_per_video_second": 2.03126
+    }
+   ],
+   "end_to_end": {
+    "sets": 1,
+    "true_reps": 2,
+    "rep_count_exact": 1.0,
+    "reps_found": 1.0,
+    "reps_invented": 0,
+    "outcomes": {
+     "completed -> completed": 1,
+     "failed -> failed": 1
+    },
+    "misses_called_failed": 1.0,
+    "makes_called_failed": 0.0,
+    "mean_velocity": {
+     "n": 2,
+     "mae": 0.00347,
+     "bias": -0.00347,
+     "p95": 0.00514,
+     "within_2_sigma": 1.0,
+     "median_sigma": 0.01799
+    },
+    "mean_velocity_not_reported": 0,
+    "rom": {
+     "n": 2,
+     "mae": 0.00599,
+     "bias": -0.00599,
+     "p95": 0.00659,
+     "within_2_sigma": 1.0,
+     "median_sigma": 0.00954
+    },
+    "sticking_height": {
+     "n": 2,
+     "mae": 0.90112,
+     "bias": -0.90112,
+     "p95": 1.30675,
+     "within_2_sigma": 1.0,
+     "median_sigma": 2.34793
+    },
+    "sticking_height_not_reported": 0.0
+   }
+  },
+  "camera 25 degrees off": {
+   "clips": [
+    {
+     "frames": 269,
+     "coverage_when_visible": 0.99628,
+     "frames_hidden": 0,
+     "reported_while_hidden": 0,
+     "wrong_object_frames": 0,
+     "centre_rmse_px": 0.99628,
+     "centre_jitter_px": 0.32793,
+     "scale_error_pct": -0.4783,
+     "scale_sigma_pct": 2.2569,
+     "seconds_per_video_second": 2.3499
+    }
+   ],
+   "end_to_end": {
+    "sets": 1,
+    "true_reps": 2,
+    "rep_count_exact": 1.0,
+    "reps_found": 1.0,
+    "reps_invented": 0,
+    "outcomes": {
+     "completed -> completed": 1,
+     "failed -> failed": 1
+    },
+    "misses_called_failed": 1.0,
+    "makes_called_failed": 0.0,
+    "mean_velocity": {
+     "n": 2,
+     "mae": 0.00361,
+     "bias": 0.00093,
+     "p95": 0.00445,
+     "within_2_sigma": 1.0,
+     "median_sigma": 0.01788
+    },
+    "mean_velocity_not_reported": 0,
+    "rom": {
+     "n": 2,
+     "mae": 0.00163,
+     "bias": -0.00069,
+     "p95": 0.00225,
+     "within_2_sigma": 1.0,
+     "median_sigma": 0.00948
+    },
+    "sticking_height": {
+     "n": 2,
+     "mae": 0.9658,
+     "bias": -0.9658,
+     "p95": 1.43055,
+     "within_2_sigma": 1.0,
+     "median_sigma": 2.34464
+    },
+    "sticking_height_not_reported": 0.0
+   }
+  },
+  "rack upright in front": {
+   "clips": [
+    {
+     "frames": 269,
+     "coverage_when_visible": 0.99628,
+     "frames_hidden": 0,
+     "reported_while_hidden": 0,
+     "wrong_object_frames": 0,
+     "centre_rmse_px": 3.43337,
+     "centre_jitter_px": 3.37678,
+     "scale_error_pct": -0.68104,
+     "scale_sigma_pct": 2.25013,
+     "seconds_per_video_second": 2.41406
+    }
+   ],
+   "end_to_end": {
+    "sets": 1,
+    "true_reps": 2,
+    "rep_count_exact": 1.0,
+    "reps_found": 1.0,
+    "reps_invented": 0,
+    "outcomes": {
+     "completed -> completed": 1,
+     "failed -> failed": 1
+    },
+    "misses_called_failed": 1.0,
+    "makes_called_failed": 0.0,
+    "mean_velocity": {
+     "n": 2,
+     "mae": 0.00296,
+     "bias": 0.00034,
+     "p95": 0.00327,
+     "within_2_sigma": 1.0,
+     "median_sigma": 0.01784
+    },
+    "mean_velocity_not_reported": 0,
+    "rom": {
+     "n": 2,
+     "mae": 0.00143,
+     "bias": -0.00143,
+     "p95": 0.00218,
+     "within_2_sigma": 1.0,
+     "median_sigma": 0.00943
+    },
+    "sticking_height": {
+     "n": 2,
+     "mae": 0.88578,
+     "bias": -0.88578,
+     "p95": 1.37734,
+     "within_2_sigma": 1.0,
+     "median_sigma": 2.34111
+    },
+    "sticking_height_not_reported": 0.0
+   }
+  },
+  "person walks past": {
+   "clips": [
+    {
+     "frames": 269,
+     "coverage_when_visible": 0.98047,
+     "frames_hidden": 13,
+     "reported_while_hidden": 0,
+     "wrong_object_frames": 0,
+     "centre_rmse_px": 1.04469,
+     "centre_jitter_px": 0.31518,
+     "scale_error_pct": -0.55566,
+     "scale_sigma_pct": 2.25836,
+     "seconds_per_video_second": 2.60048
+    }
+   ],
+   "end_to_end": {
+    "sets": 1,
+    "true_reps": 2,
+    "rep_count_exact": 1.0,
+    "reps_found": 1.0,
+    "reps_invented": 0,
+    "outcomes": {
+     "completed -> completed": 1,
+     "failed -> failed": 1
+    },
+    "misses_called_failed": 1.0,
+    "makes_called_failed": 0.0,
+    "mean_velocity": {
+     "n": 2,
+     "mae": 0.00342,
+     "bias": 0.00117,
+     "p95": 0.00447,
+     "within_2_sigma": 1.0,
+     "median_sigma": 0.0179
+    },
+    "mean_velocity_not_reported": 0,
+    "rom": {
+     "n": 2,
+     "mae": 0.00141,
+     "bias": -0.00043,
+     "p95": 0.0018,
+     "within_2_sigma": 1.0,
+     "median_sigma": 0.00949
+    },
+    "sticking_height": {
+     "n": 2,
+     "mae": 0.90665,
+     "bias": -0.90665,
+     "p95": 1.38686,
+     "within_2_sigma": 1.0,
+     "median_sigma": 2.34173
+    },
+    "sticking_height_not_reported": 0.0
+   }
+  },
+  "plates stored behind": {
+   "clips": [
+    {
+     "frames": 269,
+     "coverage_when_visible": 0.99628,
+     "frames_hidden": 0,
+     "reported_while_hidden": 0,
+     "wrong_object_frames": 0,
+     "centre_rmse_px": 0.52739,
+     "centre_jitter_px": 0.37982,
+     "scale_error_pct": -0.29401,
+     "scale_sigma_pct": 2.27952,
+     "seconds_per_video_second": 1.96458
+    }
+   ],
+   "end_to_end": {
+    "sets": 1,
+    "true_reps": 2,
+    "rep_count_exact": 1.0,
+    "reps_found": 1.0,
+    "reps_invented": 0,
+    "outcomes": {
+     "completed -> completed": 1,
+     "failed -> failed": 1
+    },
+    "misses_called_failed": 1.0,
+    "makes_called_failed": 0.0,
+    "mean_velocity": {
+     "n": 2,
+     "mae": 0.00404,
+     "bias": 0.00215,
+     "p95": 0.00598,
+     "within_2_sigma": 1.0,
+     "median_sigma": 0.01798
+    },
+    "mean_velocity_not_reported": 0,
+    "rom": {
+     "n": 2,
+     "mae": 0.00221,
+     "bias": 0.00076,
+     "p95": 0.00289,
+     "within_2_sigma": 1.0,
+     "median_sigma": 0.00961
+    },
+    "sticking_height": {
+     "n": 2,
+     "mae": 0.93942,
+     "bias": -0.93942,
+     "p95": 1.39152,
+     "within_2_sigma": 1.0,
+     "median_sigma": 2.34272
+    },
+    "sticking_height_not_reported": 0.0
+   }
+  }
+ }
+}

@@ -18,7 +18,10 @@ export function RoutineSheet({ open, onClose, experiment, onApplied }: { open: b
 
 function Flow({ experiment, onApplied, onClose }: { experiment: Experiment; onApplied: () => void; onClose: () => void }) {
   const routines = useResource("routines", api.routines);
-  const [chosen, setChosen] = useState<string | null>(null);
+  const templates = useResource("templates", api.templates);
+  const [picked, setPicked] = useState<string | null>(null);
+  const trainsLift = new Set(templates.data?.filter((t) => t.lift === experiment.lift).map((t) => t.id));
+  const chosen = picked ?? routines.data?.find((r) => r.exercises.some((e) => trainsLift.has(e.template_id)))?.id ?? null;
   const [proposal, setProposal] = useState<RoutineProposal | null>(null);
   const propose = useAction(async (routineId: string) => {
     setProposal(await api.propose({ routine_id: routineId, changes: experiment.changes ?? [], reason: experiment.question, experiment_id: experiment.id }));
@@ -38,7 +41,7 @@ function Flow({ experiment, onApplied, onClose }: { experiment: Experiment; onAp
             <legend className="visually-hidden">Routine</legend>
             {xs.map((r) => (
               <label key={r.id}>
-                <input type="radio" name="routine" checked={chosen === r.id} onChange={() => setChosen(r.id)} />
+                <input type="radio" name="routine" checked={chosen === r.id} onChange={() => setPicked(r.id)} />
                 <span><strong>{r.title}</strong><span className="quiet">{r.exercises.map((e) => e.title).slice(0, 3).join(", ") || "Empty"}{r.exercises.length > 3 && ` and ${r.exercises.length - 3} more`}</span></span>
               </label>
             ))}

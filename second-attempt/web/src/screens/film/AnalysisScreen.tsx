@@ -132,7 +132,7 @@ function Analysis({ analysis: a }: { analysis: SetAnalysis }) {
     else setLoop(false);
   };
 
-  const fix = useAction(() => api.experimentFromAnalysis(a.id));
+  const fix = useAction(async () => api.saveExperiment(await api.experimentFromAnalysis(a.id)));
   const testFix = async () => {
     const e = await fix.run();
     if (!e) return;
