@@ -1,0 +1,13 @@
+{
+  "name": "Second Attempt",
+  "short_name": "Second Attempt",
+  "description": "Film a lift, find where the bar slowed, test one fix and read the result.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0e100f",
+  "theme_color": "#0e100f",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

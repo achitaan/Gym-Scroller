@@ -7,5 +7,5 @@ export default defineConfig({
   worker: { format: "es" },
   server: { proxy: { "/api": "http://localhost:8000" } },
   build: { target: "es2022" },
-  test: { include: ["src/**/*.test.{ts,tsx}"], environment: "node" },
+  test: { include: ["src/**/*.test.{ts,tsx}", "tests-vision/**/*.test.ts"], testTimeout: 60_000, environment: "node" },
 });
