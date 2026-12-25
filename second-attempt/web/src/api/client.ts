@@ -1,0 +1,103 @@
+import type {
+  AnalyseRequest, ApiError as ApiErrorBody, CoachBrief, E1RMPoint, ExerciseTemplate, Experiment, Lift, LiftProgress, MeetPlan, MeetRequest,
+  Routine, RoutineChange, RoutineProposal, Session, SetAnalysis, SimilarSet, SyncResult, UnitSystem, Workout,
+} from "@/contracts";
+
+export class ApiError extends Error {
+  constructor(readonly status: number, readonly code: string, message: string) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+/** Fired when the server no longer knows the session. App listens and returns to Welcome. */
+export const UNAUTHORIZED_EVENT = "sa:unauthorized";
+
+let csrf: string | null = null;
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (method !== "GET" && csrf) headers["X-CSRF-Token"] = csrf;
+  const form = body instanceof FormData;
+  if (body !== undefined && !form) headers["Content-Type"] = "application/json";
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      method, headers, credentials: "same-origin",
+      body: body === undefined ? undefined : form ? body : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, "offline", navigator.onLine === false
+      ? "You are offline. Reconnect and try again."
+      : "The server could not be reached. Check your connection and try again.");
+  }
+  if (!res.ok) {
+    const raw = (await res.json().catch(() => null)) as (Partial<ApiErrorBody> & { detail?: unknown }) | null;
+    const detail = raw?.detail && typeof raw.detail === "object" && !Array.isArray(raw.detail) ? (raw.detail as Partial<ApiErrorBody>) : null;
+    const code = raw?.code ?? detail?.code ?? `http_${res.status}`;
+    const message = raw?.message ?? detail?.message ?? (typeof raw?.detail === "string" ? raw.detail : fallbackMessage(res.status));
+    if (res.status === 401 && path !== "/session") window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    throw new ApiError(res.status, code, message);
+  }
+  if (res.status === 204) return undefined as T;
+  return (await res.json()) as T;
+}
+
+function fallbackMessage(status: number): string {
+  if (status === 401) return "Your session has expired. Connect again to continue.";
+  if (status === 404) return "That no longer exists.";
+  if (status === 409) return "This changed somewhere else. Reload and look again.";
+  if (status === 429) return "Too many requests. Wait a minute and try again.";
+  return "Something went wrong on the server. Try again in a moment.";
+}
+
+const keepCsrf = (s: Session) => {
+  csrf = s.csrf_token ?? null;
+  return s;
+};
+const id = encodeURIComponent;
+const get = <T>(p: string) => request<T>("GET", p);
+const post = <T>(p: string, body?: unknown) => request<T>("POST", p, body);
+
+export const hevyStartUrl = (measurements: boolean) => `/api/auth/hevy/start?measurements=${measurements ? 1 : 0}`;
+export const exportUrl = "/api/me/export";
+
+export const api = {
+  session: () => get<Session>("/session").then(keepCsrf),
+  demo: () => post<Session>("/auth/demo").then(keepCsrf),
+  logout: () => post<void>("/auth/logout"),
+  disconnect: () => post<void>("/auth/disconnect"),
+  setUnits: (units: UnitSystem) => request<Session>("PATCH", "/me", { units }).then(keepCsrf),
+  sync: () => post<SyncResult>("/sync"),
+  workouts: (limit = 30, before?: string) => get<Workout[]>(`/workouts?limit=${limit}${before ? `&before=${id(before)}` : ""}`),
+  templates: () => get<ExerciseTemplate[]>("/templates"),
+  exerciseHistory: (templateId: string) => get<E1RMPoint[]>(`/exercise-history/${id(templateId)}`),
+  routines: () => get<Routine[]>("/routines"),
+  progress: () => get<LiftProgress[]>("/progress"),
+  coach: () => get<CoachBrief>("/coach"),
+  similar: (lift: Lift, loadKg: number, reps: number) => get<SimilarSet[]>(`/similar?lift=${lift}&load_kg=${loadKg}&reps=${reps}`),
+  analyse: (req: AnalyseRequest) => post<SetAnalysis>("/analyses", req),
+  analyses: () => get<SetAnalysis[]>("/analyses"),
+  analysis: (analysisId: string) => get<SetAnalysis>(`/analyses/${id(analysisId)}`),
+  deleteAnalysis: (analysisId: string) => request<void>("DELETE", `/analyses/${id(analysisId)}`),
+  /** Opt-in server vision. Only call after the lifter ticked an explicit consent. */
+  uploadVideo: (file: File, lift: Lift, loadKg: number | null) => {
+    const f = new FormData();
+    f.set("file", file);
+    f.set("lift", lift);
+    if (loadKg != null) f.set("load_kg", String(loadKg));
+    f.set("consent", "true");
+    return post<SetAnalysis>("/analyses/upload", f);
+  },
+  experimentFromAnalysis: (analysisId: string) => post<Experiment>(`/analyses/${id(analysisId)}/experiment`),
+  experiments: () => get<Experiment[]>("/experiments"),
+  saveExperiment: (draft: Experiment) => post<Experiment>("/experiments", draft),
+  startExperiment: (experimentId: string) => post<Experiment>(`/experiments/${id(experimentId)}/start`),
+  abandonExperiment: (experimentId: string) => post<Experiment>(`/experiments/${id(experimentId)}/abandon`),
+  concludeExperiment: (experimentId: string) => post<Experiment>(`/experiments/${id(experimentId)}/conclude`),
+  propose: (body: { routine_id: string; changes: RoutineChange[]; reason: string; experiment_id?: string }) => post<RoutineProposal>("/proposals", body),
+  proposals: () => get<RoutineProposal[]>("/proposals"),
+  applyProposal: (proposalId: string) => post<RoutineProposal>(`/proposals/${id(proposalId)}/apply`),
+  rejectProposal: (proposalId: string) => post<RoutineProposal>(`/proposals/${id(proposalId)}/reject`),
+  planMeet: (req: MeetRequest) => post<MeetPlan>("/meet/plan", req),
+};

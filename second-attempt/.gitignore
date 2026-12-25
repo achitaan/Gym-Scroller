@@ -1,0 +1,13 @@
+.venv
+__pycache__/
+*.pyc
+node_modules/
+dist/
+*.db
+models/
+.env
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+dist-ghost/
+web/src/ghost/panels/dev/public/fixture.json

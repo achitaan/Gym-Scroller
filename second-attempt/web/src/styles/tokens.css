@@ -1,0 +1,75 @@
+/* Chalk on rubber. Plate colours encode load, light colours encode a decision. Neither decorates. */
+:root {
+  color-scheme: light;
+  --bg: #f3f4f2;
+  --surface: #ffffff;
+  --sunken: #e7e9e6;
+  --ink: #121413;
+  --ink-2: #4a4f4c;
+  --ink-3: #666c68;
+  --rule: #d3d7d3;
+  --rule-strong: #858c87;
+  --action: #121413;
+  --on-action: #f6f7f5;
+  --miss: #c4161f;
+  --miss-wash: #fbe9e8;
+  --make-fill: #ffffff;
+  --caution: #7a5600;
+  --focus: #0b57d0;
+  --band: rgb(18 20 19 / 0.12);
+  --plate-25: #d2232a;
+  --plate-20: #1f55b5;
+  --plate-15: #e9b90e;
+  --plate-10: #1d8145;
+  --plate-5: #ffffff;
+  --plate-small: #9aa09c;
+  --plate-edge: #121413;
+  --scrim: rgb(10 12 11 / 0.55);
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0e100f;
+  --surface: #171a18;
+  --sunken: #222624;
+  --ink: #f1f3f0;
+  --ink-2: #b7bdb8;
+  --ink-3: #949b96;
+  --rule: #2d322f;
+  --rule-strong: #6c746f;
+  --action: #f1f3f0;
+  --on-action: #121413;
+  --miss: #ff6a61;
+  --miss-wash: #33191a;
+  --make-fill: #f7f8f6;
+  --caution: #e6bd55;
+  --focus: #8ab4ff;
+  --band: rgb(241 243 240 / 0.15);
+  --plate-25: #e0383d;
+  --plate-20: #3d74d6;
+  --plate-15: #f0c52b;
+  --plate-10: #2f9a58;
+  --plate-5: #f7f8f6;
+  --plate-small: #858c87;
+  --plate-edge: #0e100f;
+  --scrim: rgb(0 0 0 / 0.7);
+}
+:root {
+  --font: "Archivo Variable", system-ui, sans-serif;
+  --t-xs: 0.8125rem;
+  --t-sm: 0.9375rem;
+  --t-md: 1.0625rem;
+  --t-lg: 1.375rem;
+  --t-xl: clamp(1.75rem, 1.35rem + 1.8vw, 2.5rem);
+  --t-2xl: clamp(2.5rem, 1.7rem + 3.6vw, 4.25rem);
+  --t-score: clamp(4.5rem, 3rem + 8vw, 8.5rem);
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 36px; --s7: 56px; --s8: 88px;
+  --radius: 4px;
+  --tap: 44px;
+  --gutter: 20px;
+  --nav-h: 60px;
+  --header-h: 56px;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-t: env(safe-area-inset-top, 0px);
+}
+@media (min-width: 900px) { :root { --gutter: 40px; } }
